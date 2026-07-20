@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>MAZE</title>
+    <link rel="stylesheet" href="./styles.css?v=blood-moon-offering">
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://unpkg.com/three@0.165.0/build/three.module.js",
+          "three/addons/": "https://unpkg.com/three@0.165.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <main id="game-shell">
+      <canvas id="game"></canvas>
+
+      <section id="hud" aria-live="polite">
+        <div class="hud-panel">
+          <span class="label">Health</span>
+          <strong id="health">100</strong>
+        </div>
+        <div class="hud-panel">
+          <span class="label">Ammo</span>
+          <strong id="ammo">8</strong>
+        </div>
+        <div class="hud-panel">
+          <span class="label">Distance</span>
+          <strong id="distance">--</strong>
+        </div>
+      </section>
+
+      <div id="crosshair" aria-hidden="true"></div>
+      <div id="weapon-bar" aria-label="Weapons">
+        <button class="weapon-button selected" type="button" data-weapon="laser">1 Laser</button>
+        <button class="weapon-button" type="button" data-weapon="plasma">2 Plasma</button>
+        <button class="weapon-button" type="button" data-weapon="knife">3 Knife</button>
+        <button class="weapon-button" type="button" data-weapon="rpg">4 RPG</button>
+      </div>
+      <div id="interaction-prompt" aria-live="polite"></div>
+      <div id="weapon-switch" aria-hidden="true">Laser</div>
+      <div id="damage-splash" aria-hidden="true"></div>
+
+      <section id="message" class="overlay">
+        <div class="overlay-inner">
+          <h1>MAZE</h1>
+          <p>Reach the green exit. Stay moving and use the your weapons when the dead get close.</p>
+          <div class="theme-picker" aria-label="Theme selection">
+            <button class="theme-option selected" type="button" data-theme="mirror">MAZE</button>
+            <button class="theme-option" type="button" data-theme="forest">FOREST</button>
+          </div>
+          <button id="start">Start</button>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./src/game.js?v=start-copy-update"></script>
+  </body>
+</html>

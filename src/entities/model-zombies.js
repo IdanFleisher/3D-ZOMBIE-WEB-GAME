@@ -1,0 +1,499 @@
+import * as THREE from "three";
+import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+import { clone as cloneSkeleton } from "three/addons/utils/SkeletonUtils.js";
+import {
+  FOREST_MAX_X,
+  FOREST_MAX_Z,
+  FOREST_MIN_X,
+  FOREST_MIN_Z,
+  zombieStarts,
+} from "../core/constants.js";
+
+const MODEL_ZOMBIE_COUNT = 4;
+const MODEL_ZOMBIE_HEIGHT = 2.85;
+const SEVER_HEIGHT = 1.35;
+
+export function createModelZombieSystem({
+  state,
+  scene,
+  camera,
+  renderer,
+  addEffect,
+  setEffectObjectOpacity,
+  forestTreeColliders,
+  findOpenForestSpot,
+  isForestBlocked,
+  cellToWorld,
+  worldToCell,
+  findPath,
+  endGame,
+  spawnZombieExplosion,
+  spawnBloodPool,
+}) {
+  const tempVector = new THREE.Vector3();
+  const desiredVector = new THREE.Vector3();
+  const avoidanceVector = new THREE.Vector3();
+  const movementVector = new THREE.Vector3();
+  const tintColor = new THREE.Color();
+
+  function loadModelZombies() {
+    const loader = new FBXLoader();
+    loader.load(
+      "./assets/Zombie Walk.fbx",
+      (model) => {
+        prepareModelTemplate(model);
+        const walkClip = model.animations[0] ?? null;
+
+        for (let index = 0; index < MODEL_ZOMBIE_COUNT; index += 1) {
+          const zombie = createModelZombie(model, walkClip, index);
+          state.modelZombies.push(zombie);
+        }
+
+        state.modelZombies.forEach((zombie) => {
+          zombie.severPair.upper.position.y = -1000;
+          zombie.severPair.lower.position.y = -1000;
+          zombie.severPair.upper.visible = true;
+          zombie.severPair.lower.visible = true;
+        });
+        renderer.compile(scene, camera);
+        state.modelZombies.forEach((zombie) => {
+          zombie.severPair.upper.visible = false;
+          zombie.severPair.lower.visible = false;
+        });
+        resetModelZombies();
+      },
+      undefined,
+      (error) => {
+        console.error("Could not load Mixamo zombie:", error);
+      },
+    );
+  }
+
+  function prepareModelTemplate(model) {
+    model.traverse((object) => {
+      if (!object.isMesh) return;
+      object.castShadow = true;
+      object.receiveShadow = true;
+      const materials = Array.isArray(object.material)
+        ? object.material
+        : [object.material];
+      materials.filter(Boolean).forEach((material) => {
+        material.roughness = material.roughness ?? 0.72;
+        material.metalness = material.metalness ?? 0.02;
+      });
+    });
+
+    const bounds = new THREE.Box3().setFromObject(model);
+    const size = bounds.getSize(new THREE.Vector3());
+    const scale = size.y > 0 ? MODEL_ZOMBIE_HEIGHT / size.y : 0.01;
+    model.scale.setScalar(scale);
+    model.updateMatrixWorld(true);
+
+    const scaledBounds = new THREE.Box3().setFromObject(model);
+    const center = scaledBounds.getCenter(new THREE.Vector3());
+    model.position.set(-center.x, -scaledBounds.min.y, -center.z);
+  }
+
+  function createModelZombie(template, walkClip, index) {
+    const instance = cloneSkeleton(template);
+    const group = new THREE.Group();
+    group.add(instance);
+    group.visible = false;
+    scene.add(group);
+
+    const mixer = new THREE.AnimationMixer(instance);
+    const walkAction = walkClip ? mixer.clipAction(walkClip) : null;
+    walkAction?.play();
+
+    const zombie = {
+      group,
+      model: instance,
+      targetObject: group,
+      mixer,
+      walkAction,
+      cell: { x: 5, z: 3 },
+      speed: 1.42 + index * 0.06,
+      hurtFlash: 0,
+      originalMaterials: [],
+    };
+
+    instance.traverse((object) => {
+      if (!object.isMesh) return;
+      if (Array.isArray(object.material)) {
+        object.material = object.material.map((material) => material.clone());
+      } else if (object.material) {
+        object.material = object.material.clone();
+      }
+      const materials = Array.isArray(object.material)
+        ? object.material
+        : [object.material];
+      zombie.originalMaterials.push(
+        ...materials.filter(Boolean).map((material) => ({
+          material,
+          color: material.color?.clone(),
+          emissive: material.emissive?.clone(),
+        })),
+      );
+    });
+
+    group.userData.laserOwner = zombie;
+    zombie.severPair = createPooledSeverPair(zombie);
+    return zombie;
+  }
+
+  function resetModelZombies() {
+    state.modelZombies.forEach((zombie, index) => {
+      const start = state.theme === "forest"
+        ? findOpenForestSpot(42 + index * 3, 16 + index * 5, 1, index)
+        : cellToWorld(5 + index * 2, 3);
+      zombie.group.position.set(start.x, 0, start.z);
+      zombie.group.rotation.set(0, 0, 0);
+      zombie.group.visible = true;
+      zombie.cell = worldToCell(zombie.group.position);
+      zombie.hurtFlash = 0;
+      zombie.walkAction?.reset().play();
+      setModelZombieTint(zombie, null);
+    });
+  }
+
+  function respawnModelZombie(zombie) {
+    if (state.theme === "forest") {
+      const side = Math.floor(Math.random() * 4);
+      const padding = 2;
+      const x = side === 0
+        ? FOREST_MIN_X + padding
+        : side === 1
+          ? FOREST_MAX_X - padding
+          : 4 + Math.random() * (FOREST_MAX_X - 8);
+      const z = side === 2
+        ? FOREST_MIN_Z + padding
+        : side === 3
+          ? FOREST_MAX_Z - padding
+          : 4 + Math.random() * (FOREST_MAX_Z - 8);
+      const spawn = findOpenForestSpot(x, z, 0.8, side);
+      zombie.group.position.set(spawn.x, 0, spawn.z);
+    } else {
+      const start = zombieStarts[Math.floor(Math.random() * zombieStarts.length)];
+      const position = cellToWorld(start.x, start.z);
+      zombie.group.position.set(position.x, 0, position.z);
+    }
+
+    zombie.cell = worldToCell(zombie.group.position);
+    zombie.group.visible = true;
+    zombie.hurtFlash = 0;
+    zombie.walkAction?.reset().play();
+    setModelZombieTint(zombie, null);
+  }
+
+  function updateModelZombies(dt) {
+    const playerCell = worldToCell(state.player);
+
+    state.modelZombies.forEach((zombie) => {
+      if (!zombie.group.visible) return;
+      const frozen = state.theme === "forest"
+        && state.bloodMoon.freezeRemaining > 0;
+      let moving = false;
+
+      if (state.theme === "forest") {
+        desiredVector.set(
+          state.player.x - zombie.group.position.x,
+          0,
+          state.player.z - zombie.group.position.z,
+        );
+        if (!frozen && desiredVector.lengthSq() > 0.04) {
+          desiredVector.normalize();
+          forestTreeColliders.forEach((tree) => {
+            avoidanceVector.copy(zombie.group.position).sub(tree.position);
+            avoidanceVector.y = 0;
+            const distance = avoidanceVector.length();
+            if (distance > 0.001 && distance < tree.radius + 1.25) {
+              desiredVector.add(
+                avoidanceVector
+                  .normalize()
+                  .multiplyScalar((tree.radius + 1.25 - distance) * 0.9),
+              );
+            }
+          });
+          desiredVector.normalize().multiplyScalar(
+            zombie.speed * state.bloodMoon.zombieSpeedMultiplier * dt,
+          );
+          const nextX = THREE.MathUtils.clamp(
+            zombie.group.position.x + desiredVector.x,
+            FOREST_MIN_X + 0.8,
+            FOREST_MAX_X - 0.8,
+          );
+          const nextZ = THREE.MathUtils.clamp(
+            zombie.group.position.z + desiredVector.z,
+            FOREST_MIN_Z + 0.8,
+            FOREST_MAX_Z - 0.8,
+          );
+          if (!isForestBlocked(nextX, zombie.group.position.z, 0.7)) {
+            zombie.group.position.x = nextX;
+          }
+          if (!isForestBlocked(zombie.group.position.x, nextZ, 0.7)) {
+            zombie.group.position.z = nextZ;
+          }
+          moving = true;
+        }
+      } else if (!frozen) {
+        const targetPath = findPath(zombie.cell, playerCell);
+        if (targetPath.length > 1) {
+          const next = cellToWorld(targetPath[1].x, targetPath[1].z);
+          movementVector.set(
+            next.x - zombie.group.position.x,
+            0,
+            next.z - zombie.group.position.z,
+          );
+          if (movementVector.length() < 0.18) {
+            zombie.cell = targetPath[1];
+          } else {
+            movementVector.normalize().multiplyScalar(zombie.speed * dt);
+            zombie.group.position.x += movementVector.x;
+            zombie.group.position.z += movementVector.z;
+            moving = true;
+          }
+        }
+      }
+
+      zombie.walkAction?.setEffectiveTimeScale(moving && !frozen ? 1 : 0.18);
+      zombie.mixer.update(dt);
+      zombie.group.lookAt(state.player.x, 0, state.player.z);
+
+      const distance = tempVector
+        .copy(zombie.group.position)
+        .setY(1.35)
+        .distanceTo(state.player);
+      if (!frozen && distance < 1.35) {
+        const damageMultiplier = state.theme === "forest"
+          ? state.bloodMoon.zombieDamageMultiplier
+          : 1;
+        state.health = Math.max(0, state.health - 28 * damageMultiplier * dt);
+        if (state.health <= 0) {
+          endGame(
+            "Caught",
+            state.theme === "forest"
+              ? "A zombie reached you in the woods."
+              : "A zombie reached you in the mirror maze.",
+          );
+        }
+      }
+
+      if (frozen) {
+        setModelZombieTint(zombie, 0x8ee8ff);
+      } else if (zombie.hurtFlash > 0) {
+        zombie.hurtFlash -= dt;
+        setModelZombieTint(zombie, 0xff8383);
+      } else {
+        setModelZombieTint(zombie, null);
+      }
+    });
+  }
+
+  function setModelZombieTint(zombie, color) {
+    if (color !== null) tintColor.setHex(color);
+    zombie.originalMaterials.forEach((entry) => {
+      if (entry.material.color && entry.color) {
+        entry.material.color.copy(color === null ? entry.color : tintColor);
+      }
+      if (entry.material.emissive && entry.emissive) {
+        entry.material.emissive.copy(entry.emissive);
+        if (color !== null) entry.material.emissive.lerp(tintColor, 0.16);
+      }
+    });
+  }
+
+  function severModelZombie(hit, position, direction) {
+    const owner = hit.targetObject.userData.laserOwner;
+    owner.model.updateMatrixWorld(true);
+
+    const cutWorldY = owner.group.position.y + SEVER_HEIGHT;
+    const pair = owner.severPair;
+    if (!pair) {
+      spawnZombieExplosion(position);
+      spawnBloodPool(position, 1.8);
+      return;
+    }
+
+    const { upper, lower } = pair;
+    syncModelZombiePose(owner.model, pair.upperBones);
+    syncModelZombiePose(owner.model, pair.lowerBones);
+    applySeverBoneMask(pair.upperBones, true);
+    applySeverBoneMask(pair.lowerBones, false);
+    pair.upperPlane.constant = -cutWorldY;
+    pair.lowerPlane.constant = cutWorldY;
+    pair.activeHalves = 2;
+    upper.visible = true;
+    lower.visible = true;
+    setEffectObjectOpacity(upper, 1);
+    setEffectObjectOpacity(lower, 1);
+
+    upper.position.copy(owner.group.position);
+    upper.quaternion.copy(owner.group.quaternion);
+    upper.rotation.x = 0;
+    upper.rotation.z = 0;
+    lower.position.copy(owner.group.position);
+    lower.quaternion.copy(owner.group.quaternion);
+    lower.rotation.x = 0;
+    lower.rotation.z = 0;
+    upper.userData.velocity = direction.clone().multiplyScalar(2.1).add(
+      new THREE.Vector3(
+        (Math.random() - 0.5) * 1.2,
+        2.8 + Math.random() * 0.9,
+        (Math.random() - 0.5) * 1.2,
+      ),
+    );
+    upper.userData.spin = new THREE.Vector3(
+      1.7 + Math.random() * 1.2,
+      (Math.random() - 0.5) * 1.5,
+      (Math.random() - 0.5) * 2.2,
+    );
+    lower.userData.fallDirection = Math.random() < 0.5 ? -1 : 1;
+
+    addEffect({
+      object: lower,
+      age: 0,
+      life: 1.8,
+      type: "model-severed-lower",
+      pooled: true,
+    });
+    addEffect({
+      object: upper,
+      age: 0,
+      life: 1.45,
+      type: "model-severed-upper",
+      pooled: true,
+    });
+
+    spawnZombieExplosion(position);
+    spawnBloodPool(position, 1.8);
+  }
+
+  function createPooledSeverPair(owner) {
+    const upperPlane = new THREE.Plane(
+      new THREE.Vector3(0, 1, 0),
+      -SEVER_HEIGHT,
+    );
+    const lowerPlane = new THREE.Plane(
+      new THREE.Vector3(0, -1, 0),
+      SEVER_HEIGHT,
+    );
+    const upper = createPooledModelHalf(owner, upperPlane, true);
+    const lower = createPooledModelHalf(owner, lowerPlane, false);
+    const pair = {
+      upper,
+      lower,
+      upperPlane,
+      lowerPlane,
+      upperBones: collectBonesByName(upper.userData.model),
+      lowerBones: collectBonesByName(lower.userData.model),
+      activeHalves: 0,
+    };
+    upper.userData.severPair = pair;
+    lower.userData.severPair = pair;
+    scene.add(lower, upper);
+    return pair;
+  }
+
+  function createPooledModelHalf(owner, clippingPlane, upper) {
+    const half = new THREE.Group();
+    const model = cloneSkeleton(owner.model);
+    model.traverse((object) => {
+      if (!object.isMesh) return;
+      if (Array.isArray(object.material)) {
+        object.material = object.material.map((material) => (
+          createClippedModelMaterial(material, clippingPlane)
+        ));
+      } else if (object.material) {
+        object.material = createClippedModelMaterial(
+          object.material,
+          clippingPlane,
+        );
+      }
+      object.castShadow = true;
+    });
+    half.add(model);
+
+    const woundMaterial = new THREE.MeshStandardMaterial({
+      color: 0x520008,
+      emissive: 0x240002,
+      emissiveIntensity: 0.35,
+      metalness: 0.08,
+      roughness: 0.18,
+      side: THREE.DoubleSide,
+    });
+    const wound = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.4, 0.46, 0.055, 18),
+      woundMaterial,
+    );
+    wound.position.y = SEVER_HEIGHT + (upper ? 0.025 : -0.025);
+    wound.userData.disposeGeometry = true;
+    half.add(wound);
+    half.visible = false;
+    half.userData.pooledEffect = true;
+    half.userData.model = model;
+    half.userData.effectMaterials = collectEffectMaterials(half);
+    return half;
+  }
+
+  function collectBonesByName(root) {
+    const bones = new Map();
+    root.traverse((object) => {
+      if (object.isBone) bones.set(object.name, object);
+    });
+    return bones;
+  }
+
+  function syncModelZombiePose(source, targetBones) {
+    source.traverse((object) => {
+      if (!object.isBone) return;
+      const target = targetBones.get(object.name);
+      if (!target) return;
+      target.position.copy(object.position);
+      target.quaternion.copy(object.quaternion);
+      target.scale.copy(object.scale);
+    });
+  }
+
+  function applySeverBoneMask(bones, upperHalf) {
+    bones.forEach((bone, name) => {
+      const normalizedName = name.toLowerCase();
+      const hideBone = upperHalf
+        ? normalizedName.includes("upleg")
+        : normalizedName.includes("spine");
+      if (hideBone) bone.scale.setScalar(0.001);
+    });
+  }
+
+  function createClippedModelMaterial(source, clippingPlane) {
+    const material = source.clone();
+    material.clippingPlanes = [clippingPlane];
+    material.clipShadows = true;
+    material.clipIntersection = false;
+    material.side = THREE.DoubleSide;
+    material.transparent = true;
+    material.needsUpdate = true;
+    return material;
+  }
+
+  function collectEffectMaterials(root) {
+    const materials = [];
+    root.traverse((object) => {
+      if (!object.material) return;
+      const entries = Array.isArray(object.material)
+        ? object.material
+        : [object.material];
+      entries.forEach((material) => {
+        if (!materials.includes(material)) materials.push(material);
+      });
+    });
+    return materials;
+  }
+
+  return {
+    loadModelZombies,
+    resetModelZombies,
+    respawnModelZombie,
+    updateModelZombies,
+    severModelZombie,
+  };
+}

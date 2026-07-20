@@ -1,0 +1,79 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa
+id_dsa
+*.p12
+*.pfx
+
+# Local agent/editor configuration
+AGENTS.md
+PLAN.md
+.cursorrules
+.cursor/
+.codex/
+*.prompt
+*.prompts
+*.rules
+
+# Local milestone logs and browser test profiles
+.logs/
+.edge-rpg-*/
+.chrome-*/
+chrome-*-profile/
+edge-*-profile/
+*-profile/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+.cache/
+.parcel-cache/
+.vite/
+.turbo/
+
+# Logs, reports, and temporary files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+
+# Generated captures and heavyweight working files
+*.webm
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.psd
+*.xcf
+*.blend1
+*.blend2
+
+# Browser/runtime databases
+*.db
+*.sqlite
+*.sqlite3
+*.ldb
+*.pma
+LOCK
+CURRENT
+MANIFEST-*

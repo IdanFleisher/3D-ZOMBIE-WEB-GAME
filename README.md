@@ -1,0 +1,73 @@
+# MAZE
+
+MAZE is a browser-based Three.js horror survival game with two playable worlds: a metallic maze and a haunted forest. The game runs directly in the browser using vanilla JavaScript, ES modules, HTML, CSS, and Three.js.
+
+## Highlights
+
+- **Two themed worlds**: switch between `MAZE` and `FOREST`, each with different atmosphere, enemy behavior, collisions, and visual treatment.
+- **Modular game architecture**: systems are split into `core`, `world`, `entities`, `weapons`, `combat`, `features`, `player`, and `ui`.
+- **Three.js rendering**: realtime 3D camera control, fog, lighting, reflective maze materials, sprite-based ambience, FBX model loading, and procedural weapon models.
+- **Weapon systems**: laser, plasma gun, cleaver, and RPG are implemented as independent modules with their own visuals, update loops, and firing behavior.
+- **Performance-aware effects**: gore, blood, explosions, RPG particles, and other transient visuals use pooled/lightweight objects to reduce runtime allocation spikes.
+- **Procedural animation**: worms and ambient effects use sine-wave motion and timed update throttling for organic movement without heavy animation cost.
+- **Gameplay systems**: mirror keys, exit unlocking, Blood Moon altar events, enemy spawning, pause/resume, weapon inspection, and theme-aware world reset logic.
+
+## Project Structure
+
+```text
+src/
+  combat/      Damage, hit detection, explosions, gore/effects
+  core/        Shared constants, global state, game coordinator
+  entities/    Zombies, worms, crows, cows, animated model enemies
+  features/    Mirror keys and Blood Moon altar systems
+  player/      Movement, camera, pointer lock, inspection controls
+  ui/          HUD, menus, theme selection, pause overlay
+  weapons/     Laser, plasma gun, cleaver, RPG
+  world/       Maze and forest construction/collision systems
+assets/        Game textures and 3D model assets
+```
+
+## Running Locally
+
+This project does not require a build step. It uses browser-native ES modules and imports Three.js from a CDN.
+
+1. Clone the repository:
+
+```bash
+git clone https://github.com/YOUR_USERNAME/YOUR_REPOSITORY.git
+cd YOUR_REPOSITORY
+```
+
+2. Start a local web server:
+
+```bash
+python -m http.server 5173 --bind 127.0.0.1
+```
+
+3. Open the game:
+
+```text
+http://127.0.0.1:5173/
+```
+
+## Controls
+
+- `WASD`: Move
+- Mouse: Look around
+- Left click: Fire / attack
+- `1`: Laser
+- `2`: Plasma
+- `3`: Cleaver
+- `4`: RPG
+- `I`: Inspect supported weapons
+- `V`: Toggle camera mode
+- `E`: Interact
+- `R`: Reload/refill current ranged weapon
+- `Esc`: Pause / continue
+
+## Notes For Contributors
+
+- Keep gameplay systems modular. New entities belong in `src/entities`, weapons in `src/weapons`, and world logic in `src/world`.
+- Prefer object pooling for short-lived particles and debris.
+- Keep asset references explicit and avoid committing local browser profiles, logs, environment files, or editor-specific state.
+- Large source art and abandoned prototype models should stay out of the public repository unless they are actively used by the game.

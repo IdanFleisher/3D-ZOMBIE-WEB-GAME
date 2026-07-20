@@ -1,0 +1,349 @@
+import * as THREE from "three";
+
+export function createGameCoordinator({
+  state,
+  scene,
+  camera,
+  renderer,
+  canvas,
+  initialTheme,
+  autoStart,
+  floorMaterial,
+  ceilingMaterial,
+  forestGroundTexture,
+  ui,
+  systems,
+}) {
+  let heldKnife;
+  let heldPlasmaGun;
+  let heldRPG;
+  let ceilingMesh;
+  const clock = new THREE.Clock();
+
+  function initialize() {
+    buildWorld();
+    systems.buildEffects();
+    resetGame();
+    applyTheme(initialTheme);
+    bindInput();
+
+    if (autoStart) {
+      state.running = true;
+      state.paused = false;
+      ui.hideMenu();
+      systems.setMirrorKeyVisibility(true);
+      updateHud();
+    }
+
+    renderer.setAnimationLoop(() => {
+      const dt = Math.min(clock.getDelta(), 0.04);
+      if (state.running && !state.paused) update(dt);
+      render();
+    });
+  }
+
+  function buildWorld() {
+    scene.add(new THREE.HemisphereLight(0xa9fff2, 0x101413, 1.25));
+
+    const light = new THREE.DirectionalLight(0xdffefa, 1.2);
+    light.position.set(-6, 10, 4);
+    light.castShadow = true;
+    scene.add(light);
+
+    ({ ceilingMesh } = systems.buildMaze());
+    systems.spawnZombies();
+    systems.loadModelZombies();
+    systems.createPlayerSprite();
+    heldKnife = systems.createCleaver();
+    camera.add(heldKnife);
+    heldPlasmaGun = systems.createPlasmaGun();
+    camera.add(heldPlasmaGun);
+    heldRPG = systems.createRPG();
+    camera.add(heldRPG);
+    systems.buildRPGPools();
+    systems.buildForest({
+      buildCrows: systems.buildCrows,
+      buildWorms: systems.buildWorms,
+      buildCows: systems.buildCows,
+      buildAltars: systems.buildAltars,
+    });
+  }
+
+  function applyTheme(themeName) {
+    const themeChanged = state.theme !== themeName;
+    if (state.theme === "forest" && themeName !== "forest") {
+      systems.endBloodMoon(true);
+    }
+    state.theme = themeName;
+    const forest = themeName === "forest";
+    if (themeChanged) {
+      systems.resetBloodMoonFeature();
+      systems.resetModelZombies();
+    }
+
+    scene.background = new THREE.Color(forest ? 0x4a2468 : 0x050707);
+    scene.fog.color.setHex(forest ? 0x3f255f : 0x06100f);
+    scene.fog.density = forest ? 0.026 : 0.045;
+    floorMaterial.color.setHex(forest ? 0x1b3b20 : 0x17201f);
+    floorMaterial.map = forest ? forestGroundTexture : null;
+    floorMaterial.roughness = forest ? 0.9 : 0.72;
+    floorMaterial.needsUpdate = true;
+    ceilingMaterial.color.setHex(forest ? 0x5e347b : 0x111818);
+    ceilingMaterial.emissive?.setHex?.(forest ? 0x1b0a2e : 0x000000);
+    if (ceilingMesh) ceilingMesh.visible = !forest;
+
+    systems.setMazeVisibility(!forest);
+    systems.setForestVisibility(forest);
+    if (!forest) systems.hideInteractionPrompt();
+    ui.setThemeSelection(themeName);
+  }
+
+  function resetGame() {
+    state.health = 100;
+    state.ammo = 8;
+    state.running = false;
+    state.paused = false;
+    state.zombieSpawnTimer = 23;
+    state.time = 0;
+    state.isInspecting = false;
+    state.inspectionProgress = 0;
+    state.inspectionSpin = 0;
+    state.yaw = Math.PI;
+    state.pitch = 0;
+    state.player.copy(state.playerStart);
+    systems.resetWeaponInspection();
+    systems.resetBloodMoonFeature();
+    systems.resetModelZombies();
+    systems.resetZombies();
+    systems.resetCrows();
+    systems.resetCows();
+    systems.resetWorms();
+    systems.resetRPG();
+    systems.resetExplosionDamage();
+    systems.resetMirrorKeys();
+    systems.clearEffects();
+    systems.updatePlayerCamera();
+    updateHud();
+  }
+
+  function startGame() {
+    state.running = true;
+    state.paused = false;
+    ui.hideMenu();
+    systems.setMirrorKeyVisibility(true);
+    updateHud();
+    canvas.requestPointerLock?.();
+  }
+
+  function pauseGame() {
+    if (!state.running || state.paused) return;
+    state.paused = true;
+    state.isInspecting = false;
+    systems.clearMovementInput();
+    systems.resetWeaponInspection();
+    if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+    ui.showPauseMessage();
+    updateHud();
+  }
+
+  function resumeGame() {
+    if (!state.running || !state.paused) return;
+    state.paused = false;
+    ui.hideMenu();
+    systems.clearMovementInput();
+    updateHud();
+    canvas.requestPointerLock?.();
+  }
+
+  function selectTheme(themeName) {
+    if (!state.running) {
+      applyTheme(themeName);
+      return;
+    }
+
+    resetGame();
+    applyTheme(themeName);
+    state.running = true;
+    state.paused = true;
+    systems.setMirrorKeyVisibility(true);
+    systems.clearMovementInput();
+    ui.showPauseMessage();
+    updateHud();
+  }
+
+  function switchWeapon(weaponName) {
+    if (!state.weapons.includes(weaponName)) return;
+    if (state.currentWeapon === weaponName) {
+      ui.showWeaponSwitch(systems.getCurrentWeaponConfig());
+      return;
+    }
+    systems.resetWeaponInspection();
+    state.currentWeapon = weaponName;
+    state.lastShot = 0;
+    updateHud();
+    ui.showWeaponSwitch(systems.getCurrentWeaponConfig());
+  }
+
+  function showCameraMode(cameraMode) {
+    updateHud();
+    ui.showCameraMode(cameraMode);
+  }
+
+  function update(dt) {
+    state.time += dt;
+    systems.updatePlayer(dt);
+    systems.updatePlayerCamera();
+    systems.updateCleaver(dt, clock.elapsedTime);
+    systems.updatePlasmaGun(dt);
+    systems.updateRPG(dt);
+    systems.updateRPGRockets(dt);
+    systems.updateWorms(dt);
+    systems.updateMirrorKeys(dt, clock.elapsedTime);
+    systems.updateBloodMoonFeature(dt, clock.elapsedTime);
+    systems.updateForestAtmosphere(
+      dt,
+      clock.elapsedTime,
+      systems.forestAtmosphereUpdaters,
+    );
+    systems.updateZombieSpawns(dt);
+    systems.updateZombies(dt);
+    systems.updateModelZombies(dt);
+    systems.updateEffects(dt);
+    updateHud();
+    systems.updateExitInteraction(dt);
+  }
+
+  function endGame(title, text) {
+    state.running = false;
+    state.paused = false;
+    state.isInspecting = false;
+    state.inspectionProgress = 0;
+    state.inspectionSpin = 0;
+    document.exitPointerLock?.();
+    if (state.playerSprite) state.playerSprite.visible = false;
+    if (heldKnife) heldKnife.visible = false;
+    if (heldPlasmaGun) heldPlasmaGun.visible = false;
+    if (heldRPG) heldRPG.visible = false;
+    systems.endBloodMoon(true);
+    systems.hideInteractionPrompt();
+    systems.setMirrorKeyVisibility(false);
+    ui.showEndMessage(title, text);
+    updateHud();
+  }
+
+  function updateHud() {
+    ui.updateHud(systems.getCurrentWeaponConfig());
+  }
+
+  function render() {
+    systems.renderMirrors();
+    renderer.render(scene, camera);
+  }
+
+  function bindInput() {
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.addEventListener("keydown", (event) => {
+      if (event.code === "Escape") {
+        if (state.paused) {
+          resumeGame();
+        } else {
+          pauseGame();
+        }
+        return;
+      }
+      if (state.paused) return;
+      if (systems.handlePlayerKeyDown(event)) return;
+      if (
+        event.code === "Digit1"
+        || event.code === "Numpad1"
+        || event.key === "1"
+      ) {
+        switchWeapon("laser");
+      }
+      if (
+        (
+          event.code === "Digit2"
+          || event.code === "Numpad2"
+          || event.key === "2"
+        )
+        && state.weapons.includes("plasma")
+      ) {
+        switchWeapon("plasma");
+      }
+      if (
+        (
+          event.code === "Digit3"
+          || event.code === "Numpad3"
+          || event.key === "3"
+        )
+        && state.weapons.includes("knife")
+      ) {
+        switchWeapon("knife");
+      }
+      if (
+        (
+          event.code === "Digit4"
+          || event.code === "Numpad4"
+          || event.key === "4"
+        )
+        && state.weapons.includes("rpg")
+      ) {
+        switchWeapon("rpg");
+      }
+      if (event.code === "KeyR" && state.running) {
+        if (state.currentWeapon === "rpg") {
+          systems.refillRPG();
+        } else {
+          state.ammo = 8;
+        }
+      }
+      if (event.code === "KeyV") {
+        systems.toggleCameraMode();
+      }
+      if (event.code === "KeyE" && !event.repeat) {
+        systems.activateNearbyAltar();
+      }
+    });
+
+    window.addEventListener("keyup", systems.handlePlayerKeyUp);
+    window.addEventListener("blur", systems.clearMovementInput);
+    document.addEventListener("pointerlockchange", () => {
+      if (document.pointerLockElement !== canvas) {
+        systems.clearMovementInput();
+        if (state.running && !state.paused) pauseGame();
+      }
+    });
+    window.addEventListener("mousemove", (event) => {
+      if (!state.paused) systems.handlePlayerMouseMove(event);
+    });
+    window.addEventListener("mousedown", (event) => {
+      if (state.paused) return;
+      if (event.button === 0) systems.fireWeapon();
+    });
+
+    ui.bindControls({
+      onWeaponSelected: switchWeapon,
+      onThemeSelected: selectTheme,
+      onStart: () => {
+        if (state.paused) {
+          resumeGame();
+          return;
+        }
+        resetGame();
+        applyTheme(state.theme);
+        startGame();
+      },
+    });
+  }
+
+  return {
+    initialize,
+    endGame,
+    showCameraMode,
+  };
+}
