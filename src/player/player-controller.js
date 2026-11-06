@@ -198,7 +198,7 @@ export function createPlayerController({
     const horizontalScale = Math.cos(state.pitch);
     return new THREE.Vector3(
       forward.x * horizontalScale,
-      Math.sin(-state.pitch),
+      Math.sin(state.pitch),
       forward.z * horizontalScale,
     ).normalize();
   }

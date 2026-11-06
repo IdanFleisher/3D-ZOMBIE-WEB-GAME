@@ -10,7 +10,7 @@ import { createWormSystem } from "./entities/worms.js?v=worm-smooth-motion";
 import { createZombieSystem } from "./entities/zombies.js?v=legacy-zombie-cleanup";
 import { createBloodMoonSystem } from "./features/blood-moon.js";
 import { createMirrorKeySystem } from "./features/mirror-keys.js";
-import { createPlayerController } from "./player/player-controller.js?v=camera-collision";
+import { createPlayerController } from "./player/player-controller.js?v=third-person-look";
 import { createGameUI } from "./ui/game-ui.js?v=pause-clean";
 import { createCleaverSystem } from "./weapons/cleaver.js";
 import { createLaserSystem } from "./weapons/laser.js";
