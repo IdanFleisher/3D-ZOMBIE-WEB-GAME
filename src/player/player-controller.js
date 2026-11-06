@@ -6,6 +6,9 @@ import {
 } from "../core/constants.js";
 
 const MOVEMENT_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
+const CAMERA_RADIUS = 0.3;
+const CAMERA_BOOM_STEPS = 12;
+const CAMERA_FOLLOW_RATE = 0.35;
 
 export function createPlayerController({
   state,
@@ -67,14 +70,16 @@ export function createPlayerController({
     }
 
     if (state.cameraMode === "third") {
-      const cameraPosition = state.player.clone()
-        .add(forward.clone().multiplyScalar(-2.5))
-        .add(right.multiplyScalar(0.85))
-        .setY(state.player.y + 1.5);
+      const cameraPosition = getClearCameraPosition(
+        state.player.clone()
+          .add(forward.clone().multiplyScalar(-2.5))
+          .add(right.multiplyScalar(0.85))
+          .setY(state.player.y + 1.5),
+      );
       if (instant) {
         camera.position.copy(cameraPosition);
       } else {
-        camera.position.lerp(cameraPosition, 0.35);
+        followCameraTarget(cameraPosition);
       }
       camera.lookAt(camera.position.clone().add(viewDirection.multiplyScalar(12)));
       return;
@@ -149,14 +154,35 @@ export function createPlayerController({
     const nextZ = state.player.z + dz;
     if (!collides(nextX, state.player.z)) state.player.x = nextX;
     if (!collides(state.player.x, nextZ)) state.player.z = nextZ;
-    updatePlayerCamera();
   }
 
-  function collides(x, z) {
+  function collides(x, z, radius = PLAYER_RADIUS) {
     if (state.theme === "forest") {
-      return isForestBlocked(x, z, PLAYER_RADIUS);
+      return isForestBlocked(x, z, radius);
     }
-    return collidesWithMaze(x, z, PLAYER_RADIUS);
+    return collidesWithMaze(x, z, radius);
+  }
+
+  function followCameraTarget(target) {
+    const previous = camera.position.clone();
+    for (let rate = CAMERA_FOLLOW_RATE; rate < 1; rate += 0.05) {
+      camera.position.lerpVectors(previous, target, rate);
+      if (!collides(camera.position.x, camera.position.z, CAMERA_RADIUS)) return;
+    }
+    camera.position.copy(target);
+  }
+
+  function getClearCameraPosition(desired) {
+    const clear = state.player.clone().setY(desired.y);
+    for (let step = 1; step <= CAMERA_BOOM_STEPS; step += 1) {
+      const t = step / CAMERA_BOOM_STEPS;
+      const x = THREE.MathUtils.lerp(state.player.x, desired.x, t);
+      const z = THREE.MathUtils.lerp(state.player.z, desired.z, t);
+      if (collides(x, z, CAMERA_RADIUS)) break;
+      clear.x = x;
+      clear.z = z;
+    }
+    return clear;
   }
 
   function getYawForward() {
