@@ -5,7 +5,7 @@ import { createGameCoordinator } from "./core/game-coordinator.js?v=legacy-zombi
 import { createGameState } from "./core/state.js?v=legacy-zombie-cleanup";
 import { createCowSystem } from "./entities/cows.js";
 import { createCrowSystem } from "./entities/crows.js?v=forest-rpg-stability";
-import { createModelZombieSystem } from "./entities/model-zombies.js";
+import { createModelZombieSystem } from "./entities/model-zombies.js?v=zombie-hitbox";
 import { createWormSystem } from "./entities/worms.js?v=worm-smooth-motion";
 import { createZombieSystem } from "./entities/zombies.js?v=legacy-zombie-cleanup";
 import { createBloodMoonSystem } from "./features/blood-moon.js";

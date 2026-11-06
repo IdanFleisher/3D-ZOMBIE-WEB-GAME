@@ -11,6 +11,8 @@ import {
 
 const MODEL_ZOMBIE_COUNT = 4;
 const MODEL_ZOMBIE_HEIGHT = 2.85;
+const HITBOX_HEIGHT = 2.6;
+const HITBOX_RADIUS = 0.5;
 const SEVER_HEIGHT = 1.35;
 
 export function createModelZombieSystem({
@@ -35,6 +37,13 @@ export function createModelZombieSystem({
   const avoidanceVector = new THREE.Vector3();
   const movementVector = new THREE.Vector3();
   const tintColor = new THREE.Color();
+  const hitboxGeometry = new THREE.CapsuleGeometry(
+    HITBOX_RADIUS,
+    HITBOX_HEIGHT - HITBOX_RADIUS * 2,
+    4,
+    12,
+  );
+  const hitboxMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 
   function loadModelZombies() {
     const loader = new FBXLoader();
@@ -43,6 +52,7 @@ export function createModelZombieSystem({
       (model) => {
         prepareModelTemplate(model);
         const walkClip = model.animations[0] ?? null;
+        if (walkClip) removeRootMotion(walkClip);
 
         for (let index = 0; index < MODEL_ZOMBIE_COUNT; index += 1) {
           const zombie = createModelZombie(model, walkClip, index);
@@ -67,6 +77,29 @@ export function createModelZombieSystem({
         console.error("Could not load Mixamo zombie:", error);
       },
     );
+  }
+
+  function removeRootMotion(clip) {
+    const hips = clip.tracks.find((track) => (
+      track.name.endsWith("Hips.position")
+    ));
+    if (!hips) return;
+
+    const { times, values } = hips;
+    const keyCount = times.length;
+    const duration = times[keyCount - 1] - times[0];
+    const stride = values[keyCount * 3 - 1] - values[2];
+    let totalX = 0;
+    let totalZ = 0;
+    for (let key = 0; key < keyCount; key += 1) {
+      values[key * 3 + 2] -= stride * ((times[key] - times[0]) / duration);
+      totalX += values[key * 3];
+      totalZ += values[key * 3 + 2];
+    }
+    for (let key = 0; key < keyCount; key += 1) {
+      values[key * 3] -= totalX / keyCount;
+      values[key * 3 + 2] -= totalZ / keyCount;
+    }
   }
 
   function prepareModelTemplate(model) {
@@ -101,6 +134,11 @@ export function createModelZombieSystem({
     group.visible = false;
     scene.add(group);
 
+    const hitbox = new THREE.Mesh(hitboxGeometry, hitboxMaterial);
+    hitbox.position.y = HITBOX_HEIGHT / 2;
+    hitbox.visible = false;
+    group.add(hitbox);
+
     const mixer = new THREE.AnimationMixer(instance);
     const walkAction = walkClip ? mixer.clipAction(walkClip) : null;
     walkAction?.play();
@@ -108,7 +146,7 @@ export function createModelZombieSystem({
     const zombie = {
       group,
       model: instance,
-      targetObject: group,
+      targetObject: hitbox,
       mixer,
       walkAction,
       cell: { x: 5, z: 3 },
@@ -136,7 +174,7 @@ export function createModelZombieSystem({
       );
     });
 
-    group.userData.laserOwner = zombie;
+    hitbox.userData.laserOwner = zombie;
     zombie.severPair = createPooledSeverPair(zombie);
     return zombie;
   }
