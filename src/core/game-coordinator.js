@@ -157,6 +157,7 @@ export function createGameCoordinator({
   }
 
   function selectTheme(themeName) {
+    if (themeName === state.theme) return;
     if (!state.running) {
       applyTheme(themeName);
       return;
