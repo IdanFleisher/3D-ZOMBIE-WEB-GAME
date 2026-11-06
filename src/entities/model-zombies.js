@@ -37,6 +37,7 @@ export function createModelZombieSystem({
   const avoidanceVector = new THREE.Vector3();
   const movementVector = new THREE.Vector3();
   const tintColor = new THREE.Color();
+  const facingEuler = new THREE.Euler();
   const hitboxGeometry = new THREE.CapsuleGeometry(
     HITBOX_RADIUS,
     HITBOX_HEIGHT - HITBOX_RADIUS * 2,
@@ -353,8 +354,8 @@ export function createModelZombieSystem({
     }
 
     const { upper, lower } = pair;
-    syncModelZombiePose(owner.model, pair.upperBones);
-    syncModelZombiePose(owner.model, pair.lowerBones);
+    syncModelZombiePose(pair.sourceBones, pair.upperBones);
+    syncModelZombiePose(pair.sourceBones, pair.lowerBones);
     applySeverBoneMask(pair.upperBones, true);
     applySeverBoneMask(pair.lowerBones, false);
     pair.upperPlane.constant = -cutWorldY;
@@ -365,14 +366,14 @@ export function createModelZombieSystem({
     setEffectObjectOpacity(upper, 1);
     setEffectObjectOpacity(lower, 1);
 
+    const { y: yaw } = facingEuler.setFromQuaternion(
+      owner.group.quaternion,
+      "YXZ",
+    );
     upper.position.copy(owner.group.position);
-    upper.quaternion.copy(owner.group.quaternion);
-    upper.rotation.x = 0;
-    upper.rotation.z = 0;
+    upper.rotation.set(0, yaw, 0, "YXZ");
     lower.position.copy(owner.group.position);
-    lower.quaternion.copy(owner.group.quaternion);
-    lower.rotation.x = 0;
-    lower.rotation.z = 0;
+    lower.rotation.set(0, yaw, 0, "YXZ");
     upper.userData.velocity = direction.clone().multiplyScalar(2.1).add(
       new THREE.Vector3(
         (Math.random() - 0.5) * 1.2,
@@ -422,8 +423,9 @@ export function createModelZombieSystem({
       lower,
       upperPlane,
       lowerPlane,
-      upperBones: collectBonesByName(upper.userData.model),
-      lowerBones: collectBonesByName(lower.userData.model),
+      sourceBones: collectBones(owner.model),
+      upperBones: collectBones(upper.userData.model),
+      lowerBones: collectBones(lower.userData.model),
       activeHalves: 0,
     };
     upper.userData.severPair = pair;
@@ -473,28 +475,28 @@ export function createModelZombieSystem({
     return half;
   }
 
-  function collectBonesByName(root) {
-    const bones = new Map();
+  // FBXLoader gives each joint several same-named bones, so match clones by
+  // traversal order rather than by name.
+  function collectBones(root) {
+    const bones = [];
     root.traverse((object) => {
-      if (object.isBone) bones.set(object.name, object);
+      if (object.isBone) bones.push(object);
     });
     return bones;
   }
 
-  function syncModelZombiePose(source, targetBones) {
-    source.traverse((object) => {
-      if (!object.isBone) return;
-      const target = targetBones.get(object.name);
-      if (!target) return;
-      target.position.copy(object.position);
-      target.quaternion.copy(object.quaternion);
-      target.scale.copy(object.scale);
+  function syncModelZombiePose(sourceBones, targetBones) {
+    sourceBones.forEach((source, index) => {
+      const target = targetBones[index];
+      target.position.copy(source.position);
+      target.quaternion.copy(source.quaternion);
+      target.scale.copy(source.scale);
     });
   }
 
   function applySeverBoneMask(bones, upperHalf) {
-    bones.forEach((bone, name) => {
-      const normalizedName = name.toLowerCase();
+    bones.forEach((bone) => {
+      const normalizedName = bone.name.toLowerCase();
       const hideBone = upperHalf
         ? normalizedName.includes("upleg")
         : normalizedName.includes("spine");
