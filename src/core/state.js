@@ -19,7 +19,6 @@ export function createGameState(initialTheme) {
     yaw: 0,
     pitch: 0,
     keys: new Set(),
-    zombies: [],
     modelZombies: [],
     wormAsset: {
       loading: false,

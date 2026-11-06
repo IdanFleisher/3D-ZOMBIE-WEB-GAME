@@ -6,7 +6,6 @@ export const PLAYER_RADIUS = 0.55;
 export const PLAYER_SPEED = 7.2;
 export const TURN_SENSITIVITY = 0.002;
 export const LASER_RANGE = 16;
-export const LASER_HIT_RADIUS = 0.9;
 
 export const WEAPON_CONFIG = {
   laser: {

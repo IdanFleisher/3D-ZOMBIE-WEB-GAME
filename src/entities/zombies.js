@@ -2,14 +2,6 @@ export function createZombieSystem({
   state,
   respawnModelZombie,
 }) {
-  function spawnZombies() {
-    hideLegacyZombies();
-  }
-
-  function resetZombies() {
-    hideLegacyZombies();
-  }
-
   function updateZombieSpawns(dt) {
     const spawnMultiplier = state.theme === "forest"
       ? state.bloodMoon.spawnMultiplier
@@ -20,10 +12,6 @@ export function createZombieSystem({
       ? 10
       : 23;
     spawnReinforcementZombie();
-  }
-
-  function updateZombies() {
-    hideLegacyZombies();
   }
 
   function spawnReinforcementZombie() {
@@ -40,17 +28,8 @@ export function createZombieSystem({
     if (inactiveModelZombie) respawnModelZombie(inactiveModelZombie);
   }
 
-  function hideLegacyZombies() {
-    state.zombies.forEach((zombie) => {
-      zombie.group.visible = false;
-    });
-  }
-
   return {
-    spawnZombies,
-    resetZombies,
     updateZombieSpawns,
-    updateZombies,
     spawnReinforcementZombie,
   };
 }

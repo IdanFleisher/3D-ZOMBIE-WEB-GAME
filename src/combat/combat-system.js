@@ -1,12 +1,8 @@
 import * as THREE from "three";
-import {
-  LASER_HIT_RADIUS,
-  WEAPON_CONFIG,
-} from "../core/constants.js";
+import { WEAPON_CONFIG } from "../core/constants.js";
 
 const RPG_GORE_WINDOW_MS = 80;
 const RPG_MAX_GORE_BURSTS_PER_WINDOW = 2;
-const RPG_MAX_ZOMBIE_SPLASHES_PER_WINDOW = 1;
 
 export function createCombatSystem({
   state,
@@ -34,7 +30,6 @@ export function createCombatSystem({
   const rpgEffectDirection = new THREE.Vector3();
   let rpgGoreWindowTime = 0;
   let rpgGoreBurstsInWindow = 0;
-  let rpgZombieSplashesInWindow = 0;
 
   function fireWeapon() {
     if (state.isInspecting || state.inspectionProgress > 0.001) {
@@ -100,16 +95,6 @@ export function createCombatSystem({
 
   function getExplosionTargets() {
     return [
-      ...state.zombies
-        .filter((zombie) => zombie.group.visible)
-        .map((zombie) => ({
-          type: "zombie",
-          owner: zombie,
-          object: zombie.sprite,
-          position: zombie.group.position.clone().setY(1.35),
-          maxHealth: 80,
-          impactRadius: 0.95,
-        })),
       ...state.modelZombies
         .filter((zombie) => zombie.group.visible)
         .map((zombie) => ({
@@ -164,11 +149,7 @@ export function createCombatSystem({
 
     owner.rpgHealth = target.maxHealth;
     triggerRPGFatalEffects(target, explosionPosition);
-    if (
-      target.type === "zombie"
-      || target.type === "modelZombie"
-      || target.type === "worm"
-    ) {
+    if (target.type === "modelZombie" || target.type === "worm") {
       owner.hurtFlash = 0.12;
       owner.group.visible = false;
     } else {
@@ -189,7 +170,6 @@ export function createCombatSystem({
     if (now - rpgGoreWindowTime > RPG_GORE_WINDOW_MS) {
       rpgGoreWindowTime = now;
       rpgGoreBurstsInWindow = 0;
-      rpgZombieSplashesInWindow = 0;
     }
 
     rpgEffectDirection.copy(target.position).sub(explosionPosition);
@@ -202,19 +182,10 @@ export function createCombatSystem({
       spawnRPGGoreBurst(target.position, explosionPosition, target.type);
       rpgGoreBurstsInWindow += 1;
     }
-
-    if (
-      target.type === "zombie"
-      && rpgZombieSplashesInWindow < RPG_MAX_ZOMBIE_SPLASHES_PER_WINDOW
-    ) {
-      spawnZombieExplosion(target.position);
-      rpgZombieSplashesInWindow += 1;
-    }
   }
 
   function resetExplosionDamage() {
     [
-      ...state.zombies,
       ...state.modelZombies,
       ...crows,
       ...cows,
@@ -284,9 +255,6 @@ export function createCombatSystem({
   }
 
   function collectTargets(radiusScale, knifeActive) {
-    const visibleZombies = state.zombies.filter(
-      (zombie) => zombie.group.visible,
-    );
     const visibleModelZombies = state.modelZombies.filter(
       (zombie) => zombie.group.visible,
     );
@@ -295,13 +263,6 @@ export function createCombatSystem({
       : crows.filter((crow) => crow.sprite.visible);
     const activeCows = cows.filter((cow) => cow.sprite.visible);
     const targets = [
-      ...visibleZombies.map((zombie) => ({
-        targetObject: zombie.sprite,
-        targetType: "zombie",
-        owner: zombie,
-        radius: LASER_HIT_RADIUS * radiusScale,
-        aimPosition: zombie.group.position.clone().setY(1.5),
-      })),
       ...visibleModelZombies.map((zombie) => ({
         targetObject: zombie.targetObject,
         targetType: "modelZombie",
@@ -415,19 +376,13 @@ export function createCombatSystem({
 
     if (weapon.melee && hit.targetType === "modelZombie") {
       severModelZombie(hit, hitPosition, direction);
-    } else if (
-      weapon.melee
-      && ["zombie", "cow"].includes(hit.targetType)
-    ) {
+    } else if (weapon.melee && hit.targetType === "cow") {
       severTarget(hit, hitPosition, direction);
     } else {
       spawnZombieExplosion(hitPosition);
     }
 
-    if (
-      hit.targetType === "zombie"
-      || hit.targetType === "modelZombie"
-    ) {
+    if (hit.targetType === "modelZombie") {
       const owner = hit.targetObject.userData.laserOwner;
       owner.hurtFlash = 0.12;
       owner.group.visible = false;
@@ -443,10 +398,7 @@ export function createCombatSystem({
   }
 
   function getTargetPosition(hit) {
-    if (
-      hit.targetType === "zombie"
-      || hit.targetType === "modelZombie"
-    ) {
+    if (hit.targetType === "modelZombie") {
       return hit.targetObject.userData.laserOwner.group.position
         .clone()
         .setY(1.25);

@@ -51,7 +51,6 @@ export function createGameCoordinator({
     scene.add(light);
 
     ({ ceilingMesh } = systems.buildMaze());
-    systems.spawnZombies();
     systems.loadModelZombies();
     systems.createPlayerSprite();
     heldKnife = systems.createCleaver();
@@ -115,7 +114,6 @@ export function createGameCoordinator({
     systems.resetWeaponInspection();
     systems.resetBloodMoonFeature();
     systems.resetModelZombies();
-    systems.resetZombies();
     systems.resetCrows();
     systems.resetCows();
     systems.resetWorms();
@@ -208,7 +206,6 @@ export function createGameCoordinator({
       systems.forestAtmosphereUpdaters,
     );
     systems.updateZombieSpawns(dt);
-    systems.updateZombies(dt);
     systems.updateModelZombies(dt);
     systems.updateEffects(dt);
     updateHud();

@@ -191,7 +191,7 @@ export function createEffectsSystem({
     bloodPools.push(pool);
   }
 
-  function spawnRPGGoreBurst(position, blastCenter, targetType = "zombie") {
+  function spawnRPGGoreBurst(position, blastCenter, targetType) {
     blastDirection.copy(position).sub(blastCenter);
     blastDirection.y = 0;
     if (blastDirection.lengthSq() < 0.0001) {
@@ -438,10 +438,7 @@ export function createEffectsSystem({
   }
 
   function getTargetPosition(hit) {
-    if (
-      hit.targetType === "zombie"
-      || hit.targetType === "modelZombie"
-    ) {
+    if (hit.targetType === "modelZombie") {
       return hit.targetObject.userData.laserOwner.group.position
         .clone()
         .setY(1.25);
