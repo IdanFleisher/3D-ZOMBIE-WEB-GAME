@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { createCombatSystem } from "./combat/combat-system.js?v=legacy-zombie-cleanup";
-import { createEffectsSystem } from "./combat/effects.js?v=legacy-zombie-cleanup";
+import { createCombatSystem } from "./combat/combat-system.js?v=dead-branch-cleanup";
+import { createEffectsSystem } from "./combat/effects.js?v=dead-branch-cleanup";
 import { createGameCoordinator } from "./core/game-coordinator.js?v=legacy-zombie-cleanup";
 import { createGameState } from "./core/state.js?v=legacy-zombie-cleanup";
 import { createCowSystem } from "./entities/cows.js";

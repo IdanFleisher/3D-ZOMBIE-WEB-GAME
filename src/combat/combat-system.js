@@ -27,7 +27,6 @@ export function createCombatSystem({
   spawnRPGGoreBurst,
   showDamageSplash,
 }) {
-  const rpgEffectDirection = new THREE.Vector3();
   let rpgGoreWindowTime = 0;
   let rpgGoreBurstsInWindow = 0;
 
@@ -171,12 +170,6 @@ export function createCombatSystem({
       rpgGoreWindowTime = now;
       rpgGoreBurstsInWindow = 0;
     }
-
-    rpgEffectDirection.copy(target.position).sub(explosionPosition);
-    if (rpgEffectDirection.lengthSq() < 0.0001) {
-      rpgEffectDirection.set(Math.random() - 0.5, 0.2, Math.random() - 0.5);
-    }
-    rpgEffectDirection.normalize();
 
     if (rpgGoreBurstsInWindow < RPG_MAX_GORE_BURSTS_PER_WINDOW) {
       spawnRPGGoreBurst(target.position, explosionPosition, target.type);

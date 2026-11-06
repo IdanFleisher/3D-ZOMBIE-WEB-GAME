@@ -122,9 +122,6 @@ export function createEffectsSystem({
     const owner = target.userData.laserOwner;
     const worldPosition = getTargetPosition(hit);
     const baseScale = target.scale.clone();
-    const typeScale = hit.targetType === "worm" ? 0.72 : 1;
-    const upperLift = hit.targetType === "worm" ? 0.26 : 0.68;
-    const lowerLift = hit.targetType === "worm" ? -0.12 : -0.32;
     const map = target.material.map;
     const tint = target.material.color?.getHex() ?? 0xffffff;
     const upperMaterial = createCroppedSpriteMaterial(map, tint, 0.5);
@@ -134,10 +131,10 @@ export function createEffectsSystem({
     upper.userData.disposeMapSource = upperMaterial.map.source;
     lower.userData.disposeMapSource = lowerMaterial.map.source;
 
-    upper.position.copy(worldPosition).add(new THREE.Vector3(0, upperLift, 0));
-    lower.position.copy(worldPosition).add(new THREE.Vector3(0, lowerLift, 0));
-    upper.scale.set(baseScale.x * typeScale, baseScale.y * 0.52 * typeScale, 1);
-    lower.scale.set(baseScale.x * typeScale, baseScale.y * 0.52 * typeScale, 1);
+    upper.position.copy(worldPosition).add(new THREE.Vector3(0, 0.68, 0));
+    lower.position.copy(worldPosition).add(new THREE.Vector3(0, -0.32, 0));
+    upper.scale.set(baseScale.x, baseScale.y * 0.52, 1);
+    lower.scale.set(baseScale.x, baseScale.y * 0.52, 1);
     upper.material.rotation = -0.45 + Math.random() * 0.9;
     lower.material.rotation = -0.12 + Math.random() * 0.24;
     upper.velocity = direction.clone().multiplyScalar(1.8).add(
