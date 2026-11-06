@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { createCombatSystem } from "./combat/combat-system.js?v=forest-rpg-stability";
 import { createEffectsSystem } from "./combat/effects.js?v=forest-rpg-stability";
-import { createGameCoordinator } from "./core/game-coordinator.js?v=pause-theme-switch";
+import { createGameCoordinator } from "./core/game-coordinator.js?v=theme-key-reset";
 import { createGameState } from "./core/state.js?v=pause-game";
 import { createCowSystem } from "./entities/cows.js";
 import { createCrowSystem } from "./entities/crows.js?v=forest-rpg-stability";

@@ -79,6 +79,7 @@ export function createGameCoordinator({
     if (themeChanged) {
       systems.resetBloodMoonFeature();
       systems.resetModelZombies();
+      systems.resetMirrorKeys();
     }
 
     scene.background = new THREE.Color(forest ? 0x4a2468 : 0x050707);
