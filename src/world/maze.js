@@ -25,6 +25,7 @@ export function createMazeSystem({
   const fluorescentLights = [];
   const cubeRenderTarget = new THREE.WebGLCubeRenderTarget(256);
   const cubeCamera = new THREE.CubeCamera(0.1, 80, cubeRenderTarget);
+  let mirrorCaptureNeeded = true;
 
   mirrorMaterial.envMap = cubeRenderTarget.texture;
   mirrorMaterial.needsUpdate = true;
@@ -104,6 +105,7 @@ export function createMazeSystem({
   }
 
   function setMazeVisibility(visible) {
+    mirrorCaptureNeeded = true;
     wallMeshes.forEach((wall) => {
       wall.visible = visible;
       wall.material = wall.userData.isMirrorWall ? mirrorMaterial : wallMaterial;
@@ -115,6 +117,8 @@ export function createMazeSystem({
 
   function renderMirrors() {
     if (state.theme === "forest") return;
+    if ((!state.running || state.paused) && !mirrorCaptureNeeded) return;
+    mirrorCaptureNeeded = false;
     cubeCamera.position.copy(camera.position);
     mirrorMeshes.forEach((mesh) => {
       mesh.visible = false;

@@ -17,7 +17,7 @@ import { createLaserSystem } from "./weapons/laser.js";
 import { createPlasmaSystem } from "./weapons/plasma.js";
 import { createRPGSystem } from "./weapons/rpg.js?v=forest-rpg-stability";
 import { createForestSystem } from "./world/forest.js?v=forest-perf-1";
-import { createMazeSystem } from "./world/maze.js?v=hide-maze-lights-forest";
+import { createMazeSystem } from "./world/maze.js?v=mirror-walls";
 
 const canvas = document.querySelector("#game");
 const urlParams = new URLSearchParams(window.location.search);
@@ -79,7 +79,6 @@ const wallMaterial = new THREE.MeshStandardMaterial({
 });
 
 const mirrorMaterial = new THREE.MeshPhysicalMaterial({
-  map: wallTexture,
   color: 0xb9ffef,
   metalness: 1,
   roughness: 0.08,

@@ -94,7 +94,17 @@ export const MAZE = [
   "#############",
 ];
 
-export const mirrorCells = new Set(["3,1", "7,1", "5,3", "9,5", "1,7", "6,9"]);
+export const mirrorCells = new Set([
+  "1,6",
+  "3,4",
+  "4,1",
+  "4,7",
+  "5,4",
+  "6,3",
+  "6,5",
+  "6,9",
+  "7,6",
+]);
 export const zombieStarts = [
   { x: 10, z: 1 },
   { x: 3, z: 5 },
