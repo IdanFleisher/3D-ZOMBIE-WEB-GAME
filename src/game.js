@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { createCombatSystem } from "./combat/combat-system.js?v=net-gun-fsm";
+import { createCombatSystem } from "./combat/combat-system.js?v=net-projectile";
 import { createEffectsSystem } from "./combat/effects.js?v=dead-branch-cleanup";
-import { createGameCoordinator } from "./core/game-coordinator.js?v=net-gun-fsm";
+import { createGameCoordinator } from "./core/game-coordinator.js?v=net-projectile";
 import { createGameState } from "./core/state.js?v=net-gun-fsm";
 import { createCowSystem } from "./entities/cows.js";
 import { createCrowSystem } from "./entities/crows.js?v=forest-rpg-stability";
@@ -14,7 +14,7 @@ import { createPlayerController } from "./player/player-controller.js?v=third-pe
 import { createGameUI } from "./ui/game-ui.js?v=net-gun-fsm";
 import { createCleaverSystem } from "./weapons/cleaver.js";
 import { createLaserSystem } from "./weapons/laser.js";
-import { createNetGunSystem } from "./weapons/net-gun.js";
+import { createNetGunSystem } from "./weapons/net-gun.js?v=net-projectile";
 import { createPlasmaSystem } from "./weapons/plasma.js";
 import { createRPGSystem } from "./weapons/rpg.js?v=forest-rpg-stability";
 import { createForestSystem } from "./world/forest.js?v=forest-perf-1";
@@ -50,6 +50,10 @@ function getExplosionTargets() {
 
 function applyExplosionDamage(target, damage, position) {
   return combatApi?.applyExplosionDamage(target, damage, position) ?? false;
+}
+
+function findProjectileHit(start, end) {
+  return combatApi?.findProjectileHit(start, end) ?? null;
 }
 
 const scene = new THREE.Scene();
@@ -323,13 +327,19 @@ const {
 });
 const {
   createNetGun,
+  buildNetPool,
   fireNet,
   reloadNetGun,
   updateNetGun,
+  updateNetProjectiles,
   resetNetGun,
 } = createNetGunSystem({
   state,
+  scene,
+  camera,
   environmentMap,
+  getFiringOrigin,
+  findProjectileHit,
 });
 const {
   createPlayerSprite,
@@ -438,8 +448,10 @@ coordinator = createGameCoordinator({
     resetRPG,
     refillRPG,
     createNetGun,
+    buildNetPool,
     reloadNetGun,
     updateNetGun,
+    updateNetProjectiles,
     resetNetGun,
     createPlayerSprite,
     updatePlayer,

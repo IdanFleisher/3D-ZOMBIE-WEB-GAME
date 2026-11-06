@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { WEAPON_CONFIG } from "../core/constants.js";
+import { WALL_HEIGHT, WEAPON_CONFIG } from "../core/constants.js";
 
 const RPG_GORE_WINDOW_MS = 80;
 const RPG_MAX_GORE_BURSTS_PER_WINDOW = 2;
+const PROJECTILE_GROUND_Y = 0.05;
 
 export function createCombatSystem({
   state,
@@ -30,6 +31,8 @@ export function createCombatSystem({
 }) {
   let rpgGoreWindowTime = 0;
   let rpgGoreBurstsInWindow = 0;
+  const projectileRaycaster = new THREE.Raycaster();
+  const projectileDirection = new THREE.Vector3();
   const projectileLaunchers = {
     rpg: fireRPG,
     net: fireNet,
@@ -368,6 +371,82 @@ export function createCombatSystem({
     return wallRaycaster.intersectObjects(wallMeshes, false).length === 0;
   }
 
+  function findProjectileHit(start, end) {
+    projectileDirection.copy(end).sub(start);
+    const distance = projectileDirection.length();
+    if (distance < 0.0001) return null;
+    projectileDirection.normalize();
+
+    const worldDistance = findWorldImpactDistance(start, distance);
+    projectileRaycaster.set(start, projectileDirection);
+    projectileRaycaster.near = 0;
+    projectileRaycaster.far = worldDistance ?? distance;
+
+    const [zombieHit] = projectileRaycaster.intersectObjects(
+      state.modelZombies
+        .filter((zombie) => zombie.group.visible)
+        .map((zombie) => zombie.targetObject),
+      false,
+    );
+    if (zombieHit) {
+      return {
+        type: "zombie",
+        owner: zombieHit.object.userData.laserOwner,
+        point: zombieHit.point.clone(),
+      };
+    }
+    if (worldDistance === null) return null;
+    return {
+      type: "world",
+      point: start.clone().addScaledVector(projectileDirection, worldDistance),
+    };
+  }
+
+  function findWorldImpactDistance(start, maxDistance) {
+    const forest = state.theme === "forest";
+    const distances = [];
+
+    if (projectileDirection.y < 0) {
+      distances.push((PROJECTILE_GROUND_Y - start.y) / projectileDirection.y);
+    } else if (!forest && projectileDirection.y > 0) {
+      distances.push((WALL_HEIGHT - start.y) / projectileDirection.y);
+    }
+
+    if (forest) {
+      forestTreeColliders.forEach((tree) => {
+        const treeDistance = getTreeEntryDistance(tree, start);
+        if (treeDistance !== null) distances.push(treeDistance);
+      });
+    } else {
+      projectileRaycaster.set(start, projectileDirection);
+      projectileRaycaster.near = 0;
+      projectileRaycaster.far = maxDistance;
+      const [wallHit] = projectileRaycaster.intersectObjects(wallMeshes, false);
+      if (wallHit) distances.push(wallHit.distance);
+    }
+
+    const nearest = Math.min(...distances);
+    return nearest <= maxDistance ? Math.max(0, nearest) : null;
+  }
+
+  function getTreeEntryDistance(tree, start) {
+    const horizontal = Math.hypot(projectileDirection.x, projectileDirection.z);
+    if (horizontal < 0.0001) return null;
+
+    const directionX = projectileDirection.x / horizontal;
+    const directionZ = projectileDirection.z / horizontal;
+    const toTreeX = tree.position.x - start.x;
+    const toTreeZ = tree.position.z - start.z;
+    const along = toTreeX * directionX + toTreeZ * directionZ;
+    const offsetSquared = toTreeX * toTreeX + toTreeZ * toTreeZ - along * along;
+    const radius = tree.radius * 0.72;
+    if (offsetSquared >= radius * radius) return null;
+
+    const halfChord = Math.sqrt(radius * radius - offsetSquared);
+    if (along + halfChord < 0) return null;
+    return Math.max(0, along - halfChord) / horizontal;
+  }
+
   function resolveHit(hit, weapon, direction) {
     const hitPosition = getTargetPosition(hit);
     hitPosition.y = Math.max(0.55, hitPosition.y);
@@ -411,5 +490,6 @@ export function createCombatSystem({
     getExplosionTargets,
     applyExplosionDamage,
     resetExplosionDamage,
+    findProjectileHit,
   };
 }

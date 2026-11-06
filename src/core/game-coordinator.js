@@ -63,6 +63,7 @@ export function createGameCoordinator({
     heldNetGun = systems.createNetGun();
     camera.add(heldNetGun);
     systems.buildRPGPools();
+    systems.buildNetPool();
     systems.buildForest({
       buildCrows: systems.buildCrows,
       buildWorms: systems.buildWorms,
@@ -202,6 +203,7 @@ export function createGameCoordinator({
     systems.updateRPG(dt);
     systems.updateRPGRockets(dt);
     systems.updateNetGun(dt);
+    systems.updateNetProjectiles(dt);
     systems.updateWorms(dt);
     systems.updateMirrorKeys(dt, clock.elapsedTime);
     systems.updateBloodMoonFeature(dt, clock.elapsedTime);
