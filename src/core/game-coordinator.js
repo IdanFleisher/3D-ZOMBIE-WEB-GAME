@@ -17,6 +17,7 @@ export function createGameCoordinator({
   let heldKnife;
   let heldPlasmaGun;
   let heldRPG;
+  let heldNetGun;
   let ceilingMesh;
   const clock = new THREE.Clock();
 
@@ -59,6 +60,8 @@ export function createGameCoordinator({
     camera.add(heldPlasmaGun);
     heldRPG = systems.createRPG();
     camera.add(heldRPG);
+    heldNetGun = systems.createNetGun();
+    camera.add(heldNetGun);
     systems.buildRPGPools();
     systems.buildForest({
       buildCrows: systems.buildCrows,
@@ -118,6 +121,7 @@ export function createGameCoordinator({
     systems.resetCows();
     systems.resetWorms();
     systems.resetRPG();
+    systems.resetNetGun();
     systems.resetExplosionDamage();
     systems.resetMirrorKeys();
     systems.clearEffects();
@@ -197,6 +201,7 @@ export function createGameCoordinator({
     systems.updatePlasmaGun(dt);
     systems.updateRPG(dt);
     systems.updateRPGRockets(dt);
+    systems.updateNetGun(dt);
     systems.updateWorms(dt);
     systems.updateMirrorKeys(dt, clock.elapsedTime);
     systems.updateBloodMoonFeature(dt, clock.elapsedTime);
@@ -223,6 +228,7 @@ export function createGameCoordinator({
     if (heldKnife) heldKnife.visible = false;
     if (heldPlasmaGun) heldPlasmaGun.visible = false;
     if (heldRPG) heldRPG.visible = false;
+    if (heldNetGun) heldNetGun.visible = false;
     systems.endBloodMoon(true);
     systems.hideInteractionPrompt();
     systems.setMirrorKeyVisibility(false);
@@ -294,9 +300,21 @@ export function createGameCoordinator({
       ) {
         switchWeapon("rpg");
       }
+      if (
+        (
+          event.code === "Digit5"
+          || event.code === "Numpad5"
+          || event.key === "5"
+        )
+        && state.weapons.includes("net")
+      ) {
+        switchWeapon("net");
+      }
       if (event.code === "KeyR" && state.running) {
         if (state.currentWeapon === "rpg") {
           systems.refillRPG();
+        } else if (state.currentWeapon === "net") {
+          systems.reloadNetGun();
         } else {
           state.ammo = 8;
         }

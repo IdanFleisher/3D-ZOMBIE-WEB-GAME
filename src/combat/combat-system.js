@@ -21,6 +21,7 @@ export function createCombatSystem({
   triggerCleaverSwing,
   drawCleaverSlash,
   fireRPG,
+  fireNet,
   severModelZombie,
   severTarget,
   spawnZombieExplosion,
@@ -29,6 +30,10 @@ export function createCombatSystem({
 }) {
   let rpgGoreWindowTime = 0;
   let rpgGoreBurstsInWindow = 0;
+  const projectileLaunchers = {
+    rpg: fireRPG,
+    net: fireNet,
+  };
 
   function fireWeapon() {
     if (state.isInspecting || state.inspectionProgress > 0.001) {
@@ -38,7 +43,7 @@ export function createCombatSystem({
 
     const weapon = getCurrentWeaponConfig();
     const consumesAmmo = weapon.usesAmmo !== false;
-    const availableAmmo = weapon.usesRpgAmmo ? state.rpgAmmo : state.ammo;
+    const availableAmmo = state[weapon.ammoKey ?? "ammo"];
     const now = performance.now();
     if (
       !state.running
@@ -52,7 +57,7 @@ export function createCombatSystem({
 
     const direction = getAimDirection();
     if (weapon.projectile) {
-      if (!fireRPG(direction)) return;
+      if (!projectileLaunchers[state.currentWeapon](direction)) return;
       state.lastShot = now;
       flashCrosshair();
       return;

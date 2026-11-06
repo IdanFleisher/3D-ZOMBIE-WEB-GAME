@@ -129,6 +129,11 @@ body {
   --crosshair-glow: rgba(255, 116, 42, 1);
 }
 
+#crosshair.weapon-net {
+  --crosshair-color: rgba(255, 240, 190, 0.96);
+  --crosshair-glow: rgba(255, 216, 74, 1);
+}
+
 #crosshair.weapon-plasma.laser-fired::before,
 #crosshair.weapon-plasma.laser-fired::after {
   background: rgba(40, 255, 212, 0.98);
@@ -145,6 +150,12 @@ body {
 #crosshair.weapon-rpg.laser-fired::after {
   background: rgba(255, 155, 72, 0.98);
   box-shadow: 0 0 16px rgba(255, 99, 28, 1);
+}
+
+#crosshair.weapon-net.laser-fired::before,
+#crosshair.weapon-net.laser-fired::after {
+  background: rgba(255, 216, 74, 0.98);
+  box-shadow: 0 0 14px rgba(255, 216, 74, 1);
 }
 
 #weapon-bar {
@@ -256,6 +267,12 @@ body {
   border-color: rgba(255, 132, 54, 0.72);
   color: #ffd4a3;
   box-shadow: 0 0 20px rgba(255, 91, 30, 0.24);
+}
+
+#weapon-switch.net {
+  border-color: rgba(255, 216, 74, 0.72);
+  color: #fff0be;
+  box-shadow: 0 0 20px rgba(255, 216, 74, 0.22);
 }
 
 #damage-splash {

@@ -19,18 +19,25 @@ export function createGameUI({ state, canvas }) {
   function updateHud(weapon) {
     health.textContent = String(Math.ceil(state.health));
     ammoLabel.textContent = `${weapon.usesAmmo === false ? "Melee" : "Ammo"} - ${weapon.label}`;
-    ammo.textContent = weapon.usesAmmo === false
-      ? "Ready"
-      : String(weapon.usesRpgAmmo ? state.rpgAmmo : state.ammo);
+    ammo.textContent = getAmmoText(weapon);
     distance.textContent = `${Math.max(0, state.player.distanceTo(state.exit)).toFixed(0)}m`;
     crosshair.classList.toggle("weapon-laser", state.currentWeapon === "laser");
     crosshair.classList.toggle("weapon-plasma", state.currentWeapon === "plasma");
     crosshair.classList.toggle("weapon-knife", state.currentWeapon === "knife");
     crosshair.classList.toggle("weapon-rpg", state.currentWeapon === "rpg");
+    crosshair.classList.toggle("weapon-net", state.currentWeapon === "net");
     weaponBar.classList.toggle("visible", state.running);
     weaponButtons.forEach((button) => {
       button.classList.toggle("selected", button.dataset.weapon === state.currentWeapon);
     });
+  }
+
+  function getAmmoText(weapon) {
+    if (weapon.usesAmmo === false) return "Ready";
+    if (state.currentWeapon === "net" && state.netGunState === "reloading") {
+      return "Reloading";
+    }
+    return String(state[weapon.ammoKey ?? "ammo"]);
   }
 
   function showWeaponSwitch(weapon) {
@@ -101,7 +108,7 @@ export function createGameUI({ state, canvas }) {
 
   function showTransientMessage(text, weaponClass, duration) {
     weaponSwitch.textContent = text;
-    weaponSwitch.classList.remove("laser", "plasma", "knife", "rpg", "visible");
+    weaponSwitch.classList.remove("laser", "plasma", "knife", "rpg", "net", "visible");
     if (weaponClass) weaponSwitch.classList.add(weaponClass);
     weaponSwitch.classList.add("visible");
     window.clearTimeout(messageTimeoutId);

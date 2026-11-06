@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import {
+  NET_CAPACITY,
   FOREST_BACKGROUND_COLOR,
   FOREST_FOG_COLOR,
 } from "../core/constants.js";
@@ -261,6 +262,7 @@ export function createBloodMoonSystem({
       state.rpgAmmo = 3;
       state.rpgLoaded = true;
       state.rpgReloadTimer = 0;
+      state.netAmmo = NET_CAPACITY;
       showObjectiveMessage("Ammunition restored - Blood Moon Rising");
       return;
     }

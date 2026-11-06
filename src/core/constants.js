@@ -6,6 +6,7 @@ export const PLAYER_RADIUS = 0.55;
 export const PLAYER_SPEED = 7.2;
 export const TURN_SENSITIVITY = 0.002;
 export const LASER_RANGE = 16;
+export const NET_CAPACITY = 3;
 
 export const WEAPON_CONFIG = {
   laser: {
@@ -45,7 +46,18 @@ export const WEAPON_CONFIG = {
     radiusScale: 1,
     beamRadius: 0,
     projectile: true,
-    usesRpgAmmo: true,
+    ammoKey: "rpgAmmo",
+  },
+  net: {
+    label: "Net",
+    cooldown: 0,
+    color: 0xffd84a,
+    opacity: 0.9,
+    range: 30,
+    radiusScale: 1,
+    beamRadius: 0,
+    projectile: true,
+    ammoKey: "netAmmo",
   },
 };
 

@@ -1,19 +1,20 @@
 import * as THREE from "three";
-import { createCombatSystem } from "./combat/combat-system.js?v=dead-branch-cleanup";
+import { createCombatSystem } from "./combat/combat-system.js?v=net-gun-fsm";
 import { createEffectsSystem } from "./combat/effects.js?v=dead-branch-cleanup";
-import { createGameCoordinator } from "./core/game-coordinator.js?v=legacy-zombie-cleanup";
-import { createGameState } from "./core/state.js?v=zombie-pool";
+import { createGameCoordinator } from "./core/game-coordinator.js?v=net-gun-fsm";
+import { createGameState } from "./core/state.js?v=net-gun-fsm";
 import { createCowSystem } from "./entities/cows.js";
 import { createCrowSystem } from "./entities/crows.js?v=forest-rpg-stability";
 import { createModelZombieSystem } from "./entities/model-zombies.js?v=zombie-pool";
 import { createWormSystem } from "./entities/worms.js?v=worm-smooth-motion";
 import { createZombieSystem } from "./entities/zombies.js?v=legacy-zombie-cleanup";
-import { createBloodMoonSystem } from "./features/blood-moon.js";
+import { createBloodMoonSystem } from "./features/blood-moon.js?v=net-gun-fsm";
 import { createMirrorKeySystem } from "./features/mirror-keys.js";
 import { createPlayerController } from "./player/player-controller.js?v=third-person-look";
-import { createGameUI } from "./ui/game-ui.js?v=pause-clean";
+import { createGameUI } from "./ui/game-ui.js?v=net-gun-fsm";
 import { createCleaverSystem } from "./weapons/cleaver.js";
 import { createLaserSystem } from "./weapons/laser.js";
+import { createNetGunSystem } from "./weapons/net-gun.js";
 import { createPlasmaSystem } from "./weapons/plasma.js";
 import { createRPGSystem } from "./weapons/rpg.js?v=forest-rpg-stability";
 import { createForestSystem } from "./world/forest.js?v=forest-perf-1";
@@ -321,6 +322,16 @@ const {
   endGame,
 });
 const {
+  createNetGun,
+  fireNet,
+  reloadNetGun,
+  updateNetGun,
+  resetNetGun,
+} = createNetGunSystem({
+  state,
+  environmentMap,
+});
+const {
   createPlayerSprite,
   updatePlayer,
   updatePlayerCamera,
@@ -359,6 +370,7 @@ combatApi = createCombatSystem({
   triggerCleaverSwing,
   drawCleaverSlash,
   fireRPG,
+  fireNet,
   severModelZombie,
   severTarget,
   spawnZombieExplosion,
@@ -425,6 +437,10 @@ coordinator = createGameCoordinator({
     updateRPGRockets,
     resetRPG,
     refillRPG,
+    createNetGun,
+    reloadNetGun,
+    updateNetGun,
+    resetNetGun,
     createPlayerSprite,
     updatePlayer,
     updatePlayerCamera,
