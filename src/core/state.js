@@ -8,7 +8,7 @@ export function createGameState(initialTheme) {
     ammo: 8,
     theme: initialTheme,
     zombieSpawnTimer: 23,
-    maxActiveZombies: 8,
+    maxActiveZombies: 4,
     currentWeapon: "laser",
     weapons: ["laser", "plasma", "knife", "rpg"],
     rpgAmmo: 3,

@@ -9,7 +9,7 @@ import {
   zombieStarts,
 } from "../core/constants.js";
 
-const MODEL_ZOMBIE_COUNT = 4;
+const MODEL_ZOMBIE_COUNT = 6;
 const MODEL_ZOMBIE_HEIGHT = 2.85;
 const HITBOX_HEIGHT = 2.6;
 const HITBOX_RADIUS = 0.5;
@@ -182,6 +182,10 @@ export function createModelZombieSystem({
 
   function resetModelZombies() {
     state.modelZombies.forEach((zombie, index) => {
+      if (index >= state.maxActiveZombies) {
+        zombie.group.visible = false;
+        return;
+      }
       const start = state.theme === "forest"
         ? findOpenForestSpot(42 + index * 3, 16 + index * 5, 1, index)
         : cellToWorld(5 + index * 2, 3);
