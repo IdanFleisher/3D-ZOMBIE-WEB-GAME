@@ -33,6 +33,7 @@ export function createNetGunSystem({
   environmentMap,
   getFiringOrigin,
   findProjectileHit,
+  netZombie,
 }) {
   const netPool = [];
   const aimEnd = new THREE.Vector3();
@@ -219,6 +220,7 @@ export function createNetGunSystem({
       net.position.copy(hit.point);
       if (hit.type === "zombie") {
         net.userData.target = hit.owner;
+        netZombie(hit.owner);
         setNetStatus(net, "wrapped");
       } else {
         setNetStatus(net, "spent");

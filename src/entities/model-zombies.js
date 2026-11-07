@@ -14,6 +14,13 @@ const MODEL_ZOMBIE_HEIGHT = 2.85;
 const HITBOX_HEIGHT = 2.6;
 const HITBOX_RADIUS = 0.5;
 const SEVER_HEIGHT = 1.35;
+const NET_DURATION = 6;
+const NET_STRUGGLE_DURATION = 1.2;
+const NET_STRUGGLE_SHAKE = 0.08;
+const ZOMBIE_TRANSITIONS = {
+  free: ["netted"],
+  netted: ["netted", "free"],
+};
 
 export function createModelZombieSystem({
   state,
@@ -153,6 +160,9 @@ export function createModelZombieSystem({
       cell: { x: 5, z: 3 },
       speed: 1.42 + index * 0.06,
       hurtFlash: 0,
+      status: "free",
+      netRemaining: 0,
+      modelBasePosition: instance.position.clone(),
       originalMaterials: [],
     };
 
@@ -182,6 +192,7 @@ export function createModelZombieSystem({
 
   function resetModelZombies() {
     state.modelZombies.forEach((zombie, index) => {
+      releaseNet(zombie);
       if (index >= state.maxActiveZombies) {
         zombie.group.visible = false;
         return;
@@ -224,8 +235,44 @@ export function createModelZombieSystem({
     zombie.cell = worldToCell(zombie.group.position);
     zombie.group.visible = true;
     zombie.hurtFlash = 0;
+    releaseNet(zombie);
     zombie.walkAction?.reset().play();
     setModelZombieTint(zombie, null);
+  }
+
+  function setZombieStatus(zombie, nextStatus) {
+    if (!ZOMBIE_TRANSITIONS[zombie.status].includes(nextStatus)) return false;
+    zombie.status = nextStatus;
+    return true;
+  }
+
+  function netZombie(zombie) {
+    if (!zombie.group.visible || !setZombieStatus(zombie, "netted")) return false;
+    zombie.netRemaining = NET_DURATION;
+    return true;
+  }
+
+  function releaseNet(zombie) {
+    zombie.status = "free";
+    zombie.netRemaining = 0;
+    zombie.model.position.copy(zombie.modelBasePosition);
+  }
+
+  function updateNetStatus(zombie, dt) {
+    zombie.netRemaining = Math.max(0, zombie.netRemaining - dt);
+    if (zombie.netRemaining === 0) {
+      setZombieStatus(zombie, "free");
+      zombie.model.position.copy(zombie.modelBasePosition);
+      return;
+    }
+
+    const struggle = 1 - zombie.netRemaining / NET_STRUGGLE_DURATION;
+    zombie.model.position.copy(zombie.modelBasePosition);
+    if (struggle > 0) {
+      zombie.model.position.x += Math.sin(state.time * 42)
+        * NET_STRUGGLE_SHAKE
+        * struggle;
+    }
   }
 
   function updateModelZombies(dt) {
@@ -233,8 +280,11 @@ export function createModelZombieSystem({
 
     state.modelZombies.forEach((zombie) => {
       if (!zombie.group.visible) return;
-      const frozen = state.theme === "forest"
+      if (zombie.status === "netted") updateNetStatus(zombie, dt);
+      const netted = zombie.status === "netted";
+      const bloodFrozen = state.theme === "forest"
         && state.bloodMoon.freezeRemaining > 0;
+      const frozen = netted || bloodFrozen;
       let moving = false;
 
       if (state.theme === "forest") {
@@ -298,9 +348,10 @@ export function createModelZombieSystem({
         }
       }
 
-      zombie.walkAction?.setEffectiveTimeScale(moving && !frozen ? 1 : 0.18);
+      const timeScale = moving && !frozen ? 1 : 0.18;
+      zombie.walkAction?.setEffectiveTimeScale(netted ? 0 : timeScale);
       zombie.mixer.update(dt);
-      zombie.group.lookAt(state.player.x, 0, state.player.z);
+      if (!netted) zombie.group.lookAt(state.player.x, 0, state.player.z);
 
       const distance = tempVector
         .copy(zombie.group.position)
@@ -321,7 +372,7 @@ export function createModelZombieSystem({
         }
       }
 
-      if (frozen) {
+      if (bloodFrozen) {
         setModelZombieTint(zombie, 0x8ee8ff);
       } else if (zombie.hurtFlash > 0) {
         zombie.hurtFlash -= dt;
@@ -538,6 +589,7 @@ export function createModelZombieSystem({
     resetModelZombies,
     respawnModelZombie,
     updateModelZombies,
+    netZombie,
     severModelZombie,
   };
 }
