@@ -77,3 +77,7 @@ pnpm-debug.log*
 LOCK
 CURRENT
 MANIFEST-*
+
+# Browser test screenshots
+tests/output/
+tests/.cache/

@@ -66,6 +66,19 @@ http://127.0.0.1:5173/
 - `R`: Reload/refill current ranged weapon
 - `Esc`: Pause / continue
 
+## Running Tests
+
+Browser regression tests live in `tests/`. Each suite opens the game in headless Chrome, drives it through its internals, and checks the 3D mechanics: hit detection, severing, the zombie pool, camera collision, mirrors and the Net Gun.
+
+```bash
+python tests/run.py                 # every suite
+python tests/run.py net-gun camera  # named suites
+python tests/run.py --jobs 3        # run suites in parallel
+python tests/run.py --list          # list suites
+```
+
+The tests need Python 3 and Chrome or Edge. Set `CHROME_PATH` if the browser is not found. The full run takes a while, because headless Chrome renders in software. Screenshots are saved to `tests/output/`.
+
 ## Notes For Contributors
 
 - Keep gameplay systems modular. New entities belong in `src/entities`, weapons in `src/weapons`, and world logic in `src/world`.
