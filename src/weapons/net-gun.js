@@ -7,7 +7,7 @@ const NET_SPEED = 18;
 const NET_POOL_SIZE = 3;
 const NET_OPEN_DURATION = 0.22;
 const NET_SPIN_SPEED = 5;
-const WRAPPED_DURATION = 0.6;
+const WRAPPED_DURATION = 0;
 const SPENT_DURATION = 0.4;
 const FORWARD_AXIS = new THREE.Vector3(0, 0, -1);
 const MUZZLE_POSITION = new THREE.Vector3(0, 0, -0.95);
@@ -165,7 +165,10 @@ export function createNetGunSystem({
       return;
     }
     net.userData.status = nextStatus;
-    if (nextStatus === "wrapped") net.userData.timer = WRAPPED_DURATION;
+    if (nextStatus === "wrapped") {
+      net.userData.timer = WRAPPED_DURATION;
+      net.visible = false;
+    }
     if (nextStatus === "spent") net.userData.timer = SPENT_DURATION;
     if (nextStatus === "pooled") net.visible = false;
   }
@@ -243,8 +246,6 @@ export function createNetGunSystem({
 
   function updateWrappedNet(net, dt) {
     net.userData.timer -= dt;
-    net.position.copy(net.userData.target.group.position).setY(1.4);
-    net.userData.material.opacity = Math.max(0, net.userData.timer / WRAPPED_DURATION);
     if (net.userData.timer <= 0) setNetStatus(net, "pooled");
   }
 

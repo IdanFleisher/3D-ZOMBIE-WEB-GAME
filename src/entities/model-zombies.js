@@ -17,6 +17,16 @@ const SEVER_HEIGHT = 1.35;
 const NET_DURATION = 6;
 const NET_STRUGGLE_DURATION = 1.2;
 const NET_STRUGGLE_SHAKE = 0.08;
+const NET_WRAP_DURATION = 0.25;
+const NET_BURST_DURATION = 0.3;
+const NET_POSE_PADDING = 0.2;
+const NET_BAND_OVERLAP = 1.6;
+const NET_RINGS = 12;
+const NET_SEGMENTS = 20;
+const NET_MIN_RADIUS = 0.18;
+const NET_TEXTURE_SPAN = 1.6;
+const RELEASE_TURN_SPEED = 3.5;
+const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const ZOMBIE_TRANSITIONS = {
   free: ["netted"],
   netted: ["netted", "free"],
@@ -52,6 +62,8 @@ export function createModelZombieSystem({
     12,
   );
   const hitboxMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const netTexture = createNetTexture();
+  const facingQuaternion = new THREE.Quaternion();
 
   function loadModelZombies() {
     const loader = new FBXLoader();
@@ -163,6 +175,9 @@ export function createModelZombieSystem({
       status: "free",
       netRemaining: 0,
       modelBasePosition: instance.position.clone(),
+      bones: collectBones(instance),
+      net: createZombieNet(group),
+      turningAfterNet: false,
       originalMaterials: [],
     };
 
@@ -249,13 +264,198 @@ export function createModelZombieSystem({
   function netZombie(zombie) {
     if (!zombie.group.visible || !setZombieStatus(zombie, "netted")) return false;
     zombie.netRemaining = NET_DURATION;
+    zombie.turningAfterNet = false;
+    fitNetToPose(zombie);
+    setNetPhase(zombie.net, "wrapping");
     return true;
   }
 
   function releaseNet(zombie) {
     zombie.status = "free";
     zombie.netRemaining = 0;
+    zombie.turningAfterNet = false;
     zombie.model.position.copy(zombie.modelBasePosition);
+    setNetPhase(zombie.net, "hidden");
+  }
+
+  function createZombieNet(group) {
+    const net = new THREE.Mesh(
+      createNetGeometry(),
+      new THREE.MeshBasicMaterial({
+        map: netTexture,
+        color: 0xffe9a0,
+        transparent: true,
+        alphaTest: 0.05,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    net.visible = false;
+    net.userData.phase = "hidden";
+    net.userData.age = 0;
+    net.userData.rings = [];
+    group.add(net);
+    return net;
+  }
+
+  function createNetGeometry() {
+    const ringSize = NET_SEGMENTS + 1;
+    const apex = NET_RINGS * ringSize;
+    const indices = [];
+    for (let ring = 0; ring < NET_RINGS - 1; ring += 1) {
+      for (let segment = 0; segment < NET_SEGMENTS; segment += 1) {
+        const a = ring * ringSize + segment;
+        const b = a + ringSize;
+        indices.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
+    for (let segment = 0; segment < NET_SEGMENTS; segment += 1) {
+      const top = (NET_RINGS - 1) * ringSize + segment;
+      indices.push(top, apex, top + 1);
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setIndex(indices);
+    geometry.setAttribute(
+      "position",
+      new THREE.BufferAttribute(new Float32Array((apex + 1) * 3), 3),
+    );
+    geometry.setAttribute(
+      "uv",
+      new THREE.BufferAttribute(new Float32Array((apex + 1) * 2), 2),
+    );
+    return geometry;
+  }
+
+  // The pose is frozen while netted, so shape the net once around the bones:
+  // one ellipse ring per height band, closed above the head.
+  function fitNetToPose(zombie) {
+    zombie.group.updateWorldMatrix(true, true);
+    const points = zombie.bones.map((bone) => (
+      zombie.group.worldToLocal(bone.getWorldPosition(new THREE.Vector3()))
+    ));
+    const top = Math.max(...points.map((point) => point.y)) + NET_POSE_PADDING * 0.5;
+    const spacing = top / (NET_RINGS - 1);
+
+    const rings = [];
+    for (let index = 0; index < NET_RINGS; index += 1) {
+      const y = index * spacing;
+      const band = points.filter((point) => (
+        Math.abs(point.y - y) <= spacing * NET_BAND_OVERLAP
+      ));
+      if (band.length === 0) {
+        rings.push(null);
+        continue;
+      }
+      const xs = band.map((point) => point.x);
+      const zs = band.map((point) => point.z);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minZ = Math.min(...zs);
+      const maxZ = Math.max(...zs);
+      rings.push({
+        y,
+        cx: (minX + maxX) / 2,
+        cz: (minZ + maxZ) / 2,
+        rx: Math.max(NET_MIN_RADIUS, (maxX - minX) / 2 + NET_POSE_PADDING),
+        rz: Math.max(NET_MIN_RADIUS, (maxZ - minZ) / 2 + NET_POSE_PADDING),
+      });
+    }
+    rings.forEach((ring, index) => {
+      if (ring) return;
+      const nearest = rings.slice(index).find(Boolean)
+        ?? rings.slice(0, index).reverse().find(Boolean);
+      rings[index] = { ...nearest, y: index * spacing };
+    });
+
+    writeNetGeometry(zombie.net, rings, top);
+    zombie.net.userData.rings = rings;
+  }
+
+  function writeNetGeometry(net, rings, top) {
+    const positions = net.geometry.attributes.position;
+    const uvs = net.geometry.attributes.uv;
+    const averageRadius = rings.map((ring) => Math.sqrt((ring.rx ** 2 + ring.rz ** 2) / 2));
+    const perimeter = 2 * Math.PI
+      * (averageRadius.reduce((sum, radius) => sum + radius, 0) / rings.length);
+    let profileLength = 0;
+
+    rings.forEach((ring, index) => {
+      if (index > 0) {
+        profileLength += Math.hypot(
+          ring.y - rings[index - 1].y,
+          averageRadius[index] - averageRadius[index - 1],
+        );
+      }
+      for (let segment = 0; segment <= NET_SEGMENTS; segment += 1) {
+        const angle = (segment / NET_SEGMENTS) * Math.PI * 2;
+        const vertex = index * (NET_SEGMENTS + 1) + segment;
+        positions.setXYZ(
+          vertex,
+          ring.cx + Math.cos(angle) * ring.rx,
+          ring.y,
+          ring.cz + Math.sin(angle) * ring.rz,
+        );
+        uvs.setXY(
+          vertex,
+          ((segment / NET_SEGMENTS) * perimeter) / NET_TEXTURE_SPAN,
+          profileLength / NET_TEXTURE_SPAN,
+        );
+      }
+    });
+
+    const crown = rings[rings.length - 1];
+    const apex = NET_RINGS * (NET_SEGMENTS + 1);
+    positions.setXYZ(apex, crown.cx, top + 0.12, crown.cz);
+    uvs.setXY(apex, perimeter / NET_TEXTURE_SPAN / 2, (profileLength + averageRadius.at(-1)) / NET_TEXTURE_SPAN);
+    positions.needsUpdate = true;
+    uvs.needsUpdate = true;
+    net.geometry.computeBoundingSphere();
+  }
+
+  function setNetPhase(net, phase) {
+    net.userData.phase = phase;
+    net.userData.age = 0;
+    net.visible = phase !== "hidden";
+  }
+
+  function updateZombieNet(net, dt) {
+    if (net.userData.phase === "hidden") return;
+    net.userData.age += dt;
+    if (net.userData.phase === "wrapping") {
+      const progress = Math.min(1, net.userData.age / NET_WRAP_DURATION);
+      const spread = THREE.MathUtils.lerp(1.5, 1, 1 - (1 - progress) ** 2);
+      net.scale.set(spread, 1, spread);
+      net.material.opacity = progress;
+      if (progress === 1) setNetPhase(net, "held");
+    } else if (net.userData.phase === "held") {
+      net.scale.setScalar(1);
+      net.material.opacity = 1;
+    } else if (net.userData.phase === "bursting") {
+      const progress = Math.min(1, net.userData.age / NET_BURST_DURATION);
+      const spread = 1 + progress * 0.25;
+      net.scale.set(spread, 1 + progress * 0.08, spread);
+      net.material.opacity = 1 - progress;
+      if (progress === 1) setNetPhase(net, "hidden");
+    }
+  }
+
+  function turnTowardPlayer(zombie, dt) {
+    if (!zombie.turningAfterNet) {
+      zombie.group.lookAt(state.player.x, 0, state.player.z);
+      return;
+    }
+    facingQuaternion.setFromAxisAngle(
+      UP_AXIS,
+      Math.atan2(
+        state.player.x - zombie.group.position.x,
+        state.player.z - zombie.group.position.z,
+      ),
+    );
+    zombie.group.quaternion.rotateTowards(facingQuaternion, RELEASE_TURN_SPEED * dt);
+    if (zombie.group.quaternion.angleTo(facingQuaternion) < 0.01) {
+      zombie.turningAfterNet = false;
+    }
   }
 
   function updateNetStatus(zombie, dt) {
@@ -263,6 +463,8 @@ export function createModelZombieSystem({
     if (zombie.netRemaining === 0) {
       setZombieStatus(zombie, "free");
       zombie.model.position.copy(zombie.modelBasePosition);
+      zombie.turningAfterNet = true;
+      setNetPhase(zombie.net, "bursting");
       return;
     }
 
@@ -281,6 +483,7 @@ export function createModelZombieSystem({
     state.modelZombies.forEach((zombie) => {
       if (!zombie.group.visible) return;
       if (zombie.status === "netted") updateNetStatus(zombie, dt);
+      updateZombieNet(zombie.net, dt);
       const netted = zombie.status === "netted";
       const bloodFrozen = state.theme === "forest"
         && state.bloodMoon.freezeRemaining > 0;
@@ -351,7 +554,7 @@ export function createModelZombieSystem({
       const timeScale = moving && !frozen ? 1 : 0.18;
       zombie.walkAction?.setEffectiveTimeScale(netted ? 0 : timeScale);
       zombie.mixer.update(dt);
-      if (!netted) zombie.group.lookAt(state.player.x, 0, state.player.z);
+      if (!netted) turnTowardPlayer(zombie, dt);
 
       const distance = tempVector
         .copy(zombie.group.position)
@@ -592,4 +795,42 @@ export function createModelZombieSystem({
     netZombie,
     severModelZombie,
   };
+}
+
+function createNetTexture() {
+  const size = 256;
+  const cells = 8;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  const step = size / cells;
+
+  context.strokeStyle = "#ffffff";
+  context.lineWidth = 5;
+  context.lineCap = "round";
+  for (let index = -cells; index <= cells * 2; index += 1) {
+    context.beginPath();
+    context.moveTo(index * step, 0);
+    context.lineTo(index * step + size, size);
+    context.moveTo(index * step, size);
+    context.lineTo(index * step + size, 0);
+    context.stroke();
+  }
+
+  context.fillStyle = "#ffffff";
+  for (let row = 0; row <= cells; row += 1) {
+    for (let column = 0; column <= cells; column += 1) {
+      const x = column * step + (row % 2) * (step / 2);
+      context.beginPath();
+      context.arc(x % size, row * step, 6, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }

@@ -5,7 +5,7 @@ import { createGameCoordinator } from "./core/game-coordinator.js?v=net-projecti
 import { createGameState } from "./core/state.js?v=net-gun-fsm";
 import { createCowSystem } from "./entities/cows.js";
 import { createCrowSystem } from "./entities/crows.js?v=forest-rpg-stability";
-import { createModelZombieSystem } from "./entities/model-zombies.js?v=zombie-netted";
+import { createModelZombieSystem } from "./entities/model-zombies.js?v=net-mesh";
 import { createWormSystem } from "./entities/worms.js?v=worm-smooth-motion";
 import { createZombieSystem } from "./entities/zombies.js?v=legacy-zombie-cleanup";
 import { createBloodMoonSystem } from "./features/blood-moon.js?v=net-gun-fsm";
@@ -14,7 +14,7 @@ import { createPlayerController } from "./player/player-controller.js?v=third-pe
 import { createGameUI } from "./ui/game-ui.js?v=net-gun-fsm";
 import { createCleaverSystem } from "./weapons/cleaver.js";
 import { createLaserSystem } from "./weapons/laser.js";
-import { createNetGunSystem } from "./weapons/net-gun.js?v=zombie-netted";
+import { createNetGunSystem } from "./weapons/net-gun.js?v=net-mesh";
 import { createPlasmaSystem } from "./weapons/plasma.js";
 import { createRPGSystem } from "./weapons/rpg.js?v=forest-rpg-stability";
 import { createForestSystem } from "./world/forest.js?v=forest-perf-1";
