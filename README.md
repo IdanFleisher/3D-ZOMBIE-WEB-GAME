@@ -1,10 +1,11 @@
 # MAZE
 
-MAZE is a browser-based Three.js horror survival game with two playable worlds: a metallic maze and a haunted forest. The game runs directly in the browser using vanilla JavaScript, ES modules, HTML, CSS, and Three.js.
+MAZE is a browser-based Three.js horror survival game with three playable worlds: a metallic maze, a haunted forest, and an abandoned night carnival. The game runs directly in the browser using vanilla JavaScript, ES modules, HTML, CSS, and Three.js.
 
 ## Highlights
 
-- **Two themed worlds**: switch between `MAZE` and `FOREST`, each with different atmosphere, enemy behavior, collisions, and visual treatment.
+- **Three themed worlds**: switch between `MAZE`, `FOREST` and `FUNHOUSE`, each with different atmosphere, enemy behavior, collisions, and visual treatment.
+- **The Funhouse**: a carnival whose Hall of Mirrors rearranges itself every minute (always staying solvable), a carousel lever that lures zombies away for 15 seconds, and zombies that sometimes step out of a mirror. Tuning values live in `FUNHOUSE_TUNING` in `src/world/funhouse.js`.
 - **Modular game architecture**: systems are split into `core`, `world`, `entities`, `weapons`, `combat`, `features`, `player`, and `ui`.
 - **Three.js rendering**: realtime 3D camera control, fog, lighting, reflective maze materials, sprite-based ambience, FBX model loading, and procedural weapon models.
 - **Weapon systems**: laser, plasma gun, cleaver, RPG, and net gun are implemented as independent modules with their own visuals, update loops, and firing behavior.
@@ -23,7 +24,7 @@ src/
   player/      Movement, camera, pointer lock, inspection controls
   ui/          HUD, menus, theme selection, pause overlay
   weapons/     Laser, plasma gun, cleaver, RPG, net gun
-  world/       Maze and forest construction/collision systems
+  world/       Maze, forest and funhouse construction/collision systems
 assets/        Game textures and 3D model assets
 ```
 
@@ -62,7 +63,7 @@ http://127.0.0.1:5173/
 - `5`: Net Gun
 - `I`: Inspect supported weapons
 - `V`: Toggle camera mode
-- `E`: Interact
+- `E`: Interact (forest altars, funhouse carousel lever)
 - `R`: Reload/refill current ranged weapon
 - `M`: Mute / unmute sound
 - `Esc`: Pause / continue

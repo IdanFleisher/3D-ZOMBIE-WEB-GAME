@@ -149,6 +149,7 @@ export function createBloodMoonSystem({
       }
     });
 
+    if (!forestActive) return;
     if (state.nearbyAltar) {
       interactionPrompt.textContent = (
         `E - Accept ${getAltarRewardLabel(state.nearbyAltar.altar.rewardType)}`

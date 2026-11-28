@@ -1,7 +1,7 @@
 // Mirror walls sit on real walls, and the cube capture only runs during play
 // plus one forced refresh after a reset or theme change.
 import {
-  MAZE, check, game, pause, resume, run, shot, sleep, startGame, state, theme,
+  MAZE, check, frames, game, pause, resume, run, shot, sleep, startGame, state, theme,
 } from "/__lib/harness.js";
 
 const cubeCamera = game.scene.children.find((object) => object.type === "CubeCamera");
@@ -30,14 +30,21 @@ run(async () => {
 
   check("no captures on the menu", await countDuring(2500) === 0);
   await startGame();
-  check("captures during play", await countDuring(2500) > 0);
+  // Count over game frames, not wall time: under parallel load a few seconds
+  // can pass without a rendered frame.
+  const beforePlay = captures;
+  await frames(5);
+  check("captures during play", captures - beforePlay >= 5, captures - beforePlay);
   await pause();
   check("no captures while paused", await countDuring(2500) === 0);
   theme("forest");
   check("no captures in the forest", await countDuring(1500) === 0);
   const beforeSwitch = captures;
   theme("mirror");
-  await sleep(2500);
+  // Paused, so game time stands still: count rendered frames instead. The
+  // first frame after a theme switch recompiles shaders and can take seconds.
+  const renders = game.renderer.info.render.frame;
+  while (game.renderer.info.render.frame < renders + 20) await sleep(50);
   check("one forced capture after switching back", captures - beforeSwitch === 1, captures - beforeSwitch);
   await resume();
   state.player.set(5, 1.45, 22);

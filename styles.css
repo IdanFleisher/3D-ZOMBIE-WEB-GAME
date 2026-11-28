@@ -333,10 +333,10 @@ p {
 
 .theme-picker {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   margin: 0 auto 18px;
-  width: min(300px, 100%);
+  width: min(390px, 100%);
 }
 
 button {

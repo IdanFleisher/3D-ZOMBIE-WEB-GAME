@@ -6,6 +6,94 @@ import {
   mirrorCells,
 } from "../core/constants.js";
 
+// Grid map shared by every grid world: one character per cell, cell (x, z)
+// centred at (x * cellSize, z * cellSize). `blocked` tiles stop paths,
+// `solid` tiles stop movement.
+export function createGridMap(grid, cellSize, {
+  blocked = "#",
+  solid = blocked,
+} = {}) {
+  const rows = grid.length;
+  const cols = grid[0].length;
+  const directions = [
+    { x: 1, z: 0 },
+    { x: -1, z: 0 },
+    { x: 0, z: 1 },
+    { x: 0, z: -1 },
+  ];
+
+  function cellToWorld(x, z) {
+    return new THREE.Vector3(x * cellSize, 0, z * cellSize);
+  }
+
+  function worldToCell(position) {
+    return {
+      x: THREE.MathUtils.clamp(Math.round(position.x / cellSize), 0, cols - 1),
+      z: THREE.MathUtils.clamp(Math.round(position.z / cellSize), 0, rows - 1),
+    };
+  }
+
+  function isWall(x, z) {
+    return z < 0 || z >= rows || x < 0 || x >= cols || blocked.includes(grid[z][x]);
+  }
+
+  function isSolid(x, z) {
+    return z < 0 || z >= rows || x < 0 || x >= cols || solid.includes(grid[z][x]);
+  }
+
+  function collides(x, z, radius) {
+    const checks = [
+      [x - radius, z - radius],
+      [x + radius, z - radius],
+      [x - radius, z + radius],
+      [x + radius, z + radius],
+    ];
+    return checks.some(([px, pz]) => (
+      isSolid(Math.round(px / cellSize), Math.round(pz / cellSize))
+    ));
+  }
+
+  function findPath(start, goal) {
+    const key = (cell) => `${cell.x},${cell.z}`;
+    const queue = [start];
+    const cameFrom = new Map([[key(start), null]]);
+
+    while (queue.length) {
+      const current = queue.shift();
+      if (current.x === goal.x && current.z === goal.z) break;
+      for (const direction of directions) {
+        const next = {
+          x: current.x + direction.x,
+          z: current.z + direction.z,
+        };
+        const nextKey = key(next);
+        if (isWall(next.x, next.z) || cameFrom.has(nextKey)) continue;
+        cameFrom.set(nextKey, current);
+        queue.push(next);
+      }
+    }
+
+    const path = [];
+    let current = goal;
+    while (current && cameFrom.has(key(current))) {
+      path.unshift(current);
+      current = cameFrom.get(key(current));
+    }
+    return path.length ? path : [start];
+  }
+
+  return {
+    rows,
+    cols,
+    cellToWorld,
+    worldToCell,
+    isWall,
+    isSolid,
+    collides,
+    findPath,
+  };
+}
+
 export function createMazeSystem({
   state,
   scene,
@@ -18,14 +106,26 @@ export function createMazeSystem({
   exitMaterial,
 }) {
   const grid = MAZE.map((row) => row.split(""));
-  const rows = grid.length;
-  const cols = grid[0].length;
+  const {
+    rows,
+    cols,
+    cellToWorld,
+    worldToCell,
+    isWall,
+    collides: collidesWithMaze,
+    findPath,
+  } = createGridMap(grid, CELL);
   const wallMeshes = [];
   const mirrorMeshes = [];
   const fluorescentLights = [];
   const cubeRenderTarget = new THREE.WebGLCubeRenderTarget(256);
   const cubeCamera = new THREE.CubeCamera(0.1, 80, cubeRenderTarget);
   let mirrorCaptureNeeded = true;
+  // Mirror sets per theme: the maze's own walls, plus any registered by other
+  // grid worlds. All share this one cube camera and its env map.
+  const mirrorSources = {
+    mirror: { meshes: mirrorMeshes, isActive: () => true },
+  };
 
   mirrorMaterial.envMap = cubeRenderTarget.texture;
   mirrorMaterial.needsUpdate = true;
@@ -116,79 +216,40 @@ export function createMazeSystem({
   }
 
   function renderMirrors() {
-    if (state.theme === "forest") return;
+    const source = mirrorSources[state.theme];
+    if (!source) return;
     if ((!state.running || state.paused) && !mirrorCaptureNeeded) return;
+    // Out of sight of its mirrors, a world keeps its last capture.
+    if (!mirrorCaptureNeeded && !source.isActive()) return;
     mirrorCaptureNeeded = false;
     cubeCamera.position.copy(camera.position);
-    mirrorMeshes.forEach((mesh) => {
-      mesh.visible = false;
+    // A world whose walls are all mirrors swaps in a stand-in material, so
+    // reflections still show walls; the maze hides its few mirrors instead.
+    const { meshes, captureMaterial } = source;
+    meshes.forEach((mesh) => {
+      if (captureMaterial) {
+        mesh.userData.liveMaterial = mesh.material;
+        mesh.material = captureMaterial;
+      } else {
+        mesh.visible = false;
+      }
     });
     cubeCamera.update(renderer, scene);
-    mirrorMeshes.forEach((mesh) => {
-      mesh.visible = true;
+    meshes.forEach((mesh) => {
+      if (captureMaterial) {
+        mesh.material = mesh.userData.liveMaterial;
+      } else {
+        mesh.visible = true;
+      }
     });
   }
 
-  function cellToWorld(x, z) {
-    return new THREE.Vector3(x * CELL, 0, z * CELL);
+  function addMirrorSource(theme, meshes, isActive = () => true, captureMaterial = null) {
+    mirrorSources[theme] = { meshes, isActive, captureMaterial };
   }
 
-  function worldToCell(position) {
-    return {
-      x: THREE.MathUtils.clamp(Math.round(position.x / CELL), 0, cols - 1),
-      z: THREE.MathUtils.clamp(Math.round(position.z / CELL), 0, rows - 1),
-    };
-  }
-
-  function isWall(x, z) {
-    return z < 0 || z >= rows || x < 0 || x >= cols || grid[z][x] === "#";
-  }
-
-  function collidesWithMaze(x, z, radius) {
-    const checks = [
-      [x - radius, z - radius],
-      [x + radius, z - radius],
-      [x - radius, z + radius],
-      [x + radius, z + radius],
-    ];
-    return checks.some(([px, pz]) => (
-      isWall(Math.round(px / CELL), Math.round(pz / CELL))
-    ));
-  }
-
-  function findPath(start, goal) {
-    const key = (cell) => `${cell.x},${cell.z}`;
-    const queue = [start];
-    const cameFrom = new Map([[key(start), null]]);
-    const directions = [
-      { x: 1, z: 0 },
-      { x: -1, z: 0 },
-      { x: 0, z: 1 },
-      { x: 0, z: -1 },
-    ];
-
-    while (queue.length) {
-      const current = queue.shift();
-      if (current.x === goal.x && current.z === goal.z) break;
-      for (const direction of directions) {
-        const next = {
-          x: current.x + direction.x,
-          z: current.z + direction.z,
-        };
-        const nextKey = key(next);
-        if (isWall(next.x, next.z) || cameFrom.has(nextKey)) continue;
-        cameFrom.set(nextKey, current);
-        queue.push(next);
-      }
-    }
-
-    const path = [];
-    let current = goal;
-    while (current && cameFrom.has(key(current))) {
-      path.unshift(current);
-      current = cameFrom.get(key(current));
-    }
-    return path.length ? path : [start];
+  function requestMirrorCapture() {
+    mirrorCaptureNeeded = true;
   }
 
   function addFluorescentLights() {
@@ -216,6 +277,9 @@ export function createMazeSystem({
     buildMaze,
     setMazeVisibility,
     renderMirrors,
+    addMirrorSource,
+    requestMirrorCapture,
+    cubeCamera,
     cellToWorld,
     worldToCell,
     isWall,

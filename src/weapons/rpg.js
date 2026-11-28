@@ -498,7 +498,7 @@ export function createRPGSystem({
   }
 
   function activateExplosionLight(position) {
-    if (state.theme === "forest") return;
+    if (state.theme !== "mirror") return;
     const entry = lightPool.find((candidate) => !candidate.active) ?? lightPool[0];
     entry.active = true;
     entry.age = 0;

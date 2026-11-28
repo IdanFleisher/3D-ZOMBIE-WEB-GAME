@@ -38,7 +38,7 @@ vendor_lock = threading.Lock()
 EXPOSED = [
     "state", "scene", "camera", "renderer", "cows", "crows", "worms",
     "combatApi", "isForestBlocked", "updatePlayerCamera", "collidesWithMaze",
-    "forestTreeColliders", "netZombie", "audio",
+    "forestTreeColliders", "netZombie", "audio", "funhouse",
 ]
 # A suite that throws while loading never calls run(), so report the error
 # here instead of waiting for the timeout.

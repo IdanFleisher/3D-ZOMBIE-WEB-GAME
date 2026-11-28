@@ -412,7 +412,7 @@ export function createCombatSystem({
 
     if (projectileDirection.y < 0) {
       distances.push((PROJECTILE_GROUND_Y - start.y) / projectileDirection.y);
-    } else if (!forest && projectileDirection.y > 0) {
+    } else if (state.theme === "mirror" && projectileDirection.y > 0) {
       distances.push((WALL_HEIGHT - start.y) / projectileDirection.y);
     }
 

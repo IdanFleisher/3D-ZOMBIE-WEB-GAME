@@ -1,29 +1,31 @@
 import * as THREE from "three";
-import { audio } from "./audio/audio.js?v=audio";
-import { createCombatSystem } from "./combat/combat-system.js?v=audio";
+import { audio } from "./audio/audio.js?v=funhouse";
+import { createCombatSystem } from "./combat/combat-system.js?v=funhouse";
 import { createEffectsSystem } from "./combat/effects.js?v=dead-branch-cleanup";
-import { createGameCoordinator } from "./core/game-coordinator.js?v=audio";
+import { createGameCoordinator } from "./core/game-coordinator.js?v=funhouse";
 import { createGameState } from "./core/state.js?v=net-gun-fsm";
 import { createCowSystem } from "./entities/cows.js";
 import { createCrowSystem } from "./entities/crows.js?v=audio";
-import { createModelZombieSystem } from "./entities/model-zombies.js?v=audio";
+import { createModelZombieSystem } from "./entities/model-zombies.js?v=funhouse";
 import { createWormSystem } from "./entities/worms.js?v=worm-smooth-motion";
 import { createZombieSystem } from "./entities/zombies.js?v=legacy-zombie-cleanup";
-import { createBloodMoonSystem } from "./features/blood-moon.js?v=audio";
-import { createMirrorKeySystem } from "./features/mirror-keys.js?v=audio";
-import { createPlayerController } from "./player/player-controller.js?v=third-person-look";
+import { createBloodMoonSystem } from "./features/blood-moon.js?v=funhouse";
+import { createMirrorKeySystem } from "./features/mirror-keys.js?v=funhouse";
+import { createPlayerController } from "./player/player-controller.js?v=funhouse";
 import { createGameUI } from "./ui/game-ui.js?v=audio";
 import { createCleaverSystem } from "./weapons/cleaver.js";
 import { createLaserSystem } from "./weapons/laser.js";
 import { createNetGunSystem } from "./weapons/net-gun.js?v=audio";
 import { createPlasmaSystem } from "./weapons/plasma.js";
-import { createRPGSystem } from "./weapons/rpg.js?v=audio";
+import { createRPGSystem } from "./weapons/rpg.js?v=funhouse";
 import { createForestSystem } from "./world/forest.js?v=forest-perf-1";
-import { createMazeSystem } from "./world/maze.js?v=mirror-walls";
+import { FUNHOUSE_LOOK, createFunhouseSystem } from "./world/funhouse.js?v=funhouse";
+import { createMazeSystem } from "./world/maze.js?v=funhouse";
 
 const canvas = document.querySelector("#game");
 const urlParams = new URLSearchParams(window.location.search);
-const initialTheme = urlParams.get("theme") === "forest" ? "forest" : "mirror";
+const THEMES = ["mirror", "forest", "funhouse"];
+const initialTheme = THEMES.includes(urlParams.get("theme")) ? urlParams.get("theme") : "mirror";
 const autoStart = urlParams.get("play") === "1";
 
 const state = createGameState(initialTheme);
@@ -111,7 +113,7 @@ function resetSoundCooldowns() {
   groanSoundTimes.clear();
 }
 
-const AMBIENTS = { mirror: "maze", forest: "forest" };
+const AMBIENTS = { mirror: "maze", forest: "forest", funhouse: "funhouse" };
 
 const sound = {
   start(theme) {
@@ -205,6 +207,7 @@ const {
   buildMaze,
   setMazeVisibility,
   renderMirrors,
+  addMirrorSource,
   cellToWorld,
   worldToCell,
   isWall,
@@ -237,6 +240,37 @@ const {
   floorMaterial,
   textureLoader: loader,
 });
+const funhouse = createFunhouseSystem({
+  state,
+  scene,
+  camera,
+  mirrorMaterial,
+  interactionPrompt,
+  showObjectiveMessage,
+  addMirrorSource,
+  onShiftWarning: () => audio.play("shiftWarning"),
+  onCarouselStarted: (duration, position) => {
+    const { pan, distance } = getSoundPlacement(position, 40);
+    audio.play("carousel", { duration, pan, vol: 1 - distance * 0.5 });
+  },
+});
+const {
+  funhouseSolids,
+  funhouseGroundTexture,
+  buildFunhouse,
+  setFunhouseVisibility: setFunhouseWorldVisibility,
+  resetFunhouse,
+  updateFunhouse,
+  activateFunhouseLever,
+  isFunhouseBlocked,
+  getFunhouseKeyPositions,
+} = funhouse;
+// Weapons raycast against the active world's walls.
+const worldWalls = [];
+function setFunhouseVisibility(visible) {
+  setFunhouseWorldVisibility(visible);
+  worldWalls.splice(0, worldWalls.length, ...(visible ? funhouseSolids : wallMeshes));
+}
 const {
   worms,
   buildWorms,
@@ -294,6 +328,7 @@ const {
   findPath,
   isForestBlocked,
   findOpenForestSpot,
+  getFunhouseKeyPositions,
   showObjectiveMessage,
   endGame,
   onKeyCollected,
@@ -332,6 +367,7 @@ const {
   cellToWorld,
   worldToCell,
   findPath,
+  funhouseNavigation: funhouse.navigation,
   endGame,
   spawnZombieExplosion,
   spawnBloodPool,
@@ -412,7 +448,7 @@ const {
   scene,
   camera,
   environmentMap,
-  wallMeshes,
+  wallMeshes: worldWalls,
   forestTreeColliders,
   getExplosionTargets,
   applyExplosionDamage,
@@ -456,6 +492,7 @@ const {
   textureLoader: loader,
   isForestBlocked,
   collidesWithMaze,
+  isFunhouseBlocked,
   resetPlasmaGun,
   resetCleaver,
   onCameraModeChanged: showCameraMode,
@@ -464,7 +501,7 @@ combatApi = createCombatSystem({
   state,
   camera,
   crosshair,
-  wallMeshes,
+  wallMeshes: worldWalls,
   forestTreeColliders,
   cows,
   crows,
@@ -503,6 +540,8 @@ coordinator = createGameCoordinator({
   floorMaterial,
   ceilingMaterial,
   forestGroundTexture,
+  funhouseGroundTexture,
+  funhouseLook: FUNHOUSE_LOOK,
   ui,
   sound,
   systems: {
@@ -512,6 +551,11 @@ coordinator = createGameCoordinator({
     buildForest,
     updateForestAtmosphere,
     setForestVisibility,
+    buildFunhouse,
+    setFunhouseVisibility,
+    resetFunhouse,
+    updateFunhouse,
+    activateFunhouseLever,
     buildWorms,
     resetWorms,
     updateWorms,

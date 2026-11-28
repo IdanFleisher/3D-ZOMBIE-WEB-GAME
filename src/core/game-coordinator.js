@@ -1,5 +1,8 @@
 import * as THREE from "three";
 
+const MAZE_HEMISPHERE = { sky: 0xa9fff2, ground: 0x101413, intensity: 1.25 };
+const MAZE_SUN = { color: 0xdffefa, intensity: 1.2 };
+
 export function createGameCoordinator({
   state,
   scene,
@@ -11,6 +14,8 @@ export function createGameCoordinator({
   floorMaterial,
   ceilingMaterial,
   forestGroundTexture,
+  funhouseGroundTexture,
+  funhouseLook,
   ui,
   sound,
   systems,
@@ -20,6 +25,8 @@ export function createGameCoordinator({
   let heldRPG;
   let heldNetGun;
   let ceilingMesh;
+  let hemisphere;
+  let sun;
   let lastHealth = state.health;
   const clock = new THREE.Clock();
 
@@ -46,12 +53,17 @@ export function createGameCoordinator({
   }
 
   function buildWorld() {
-    scene.add(new THREE.HemisphereLight(0xa9fff2, 0x101413, 1.25));
+    hemisphere = new THREE.HemisphereLight(
+      MAZE_HEMISPHERE.sky,
+      MAZE_HEMISPHERE.ground,
+      MAZE_HEMISPHERE.intensity,
+    );
+    scene.add(hemisphere);
 
-    const light = new THREE.DirectionalLight(0xdffefa, 1.2);
-    light.position.set(-6, 10, 4);
-    light.castShadow = true;
-    scene.add(light);
+    sun = new THREE.DirectionalLight(MAZE_SUN.color, MAZE_SUN.intensity);
+    sun.position.set(-6, 10, 4);
+    sun.castShadow = true;
+    scene.add(sun);
 
     ({ ceilingMesh } = systems.buildMaze());
     systems.loadModelZombies();
@@ -72,6 +84,33 @@ export function createGameCoordinator({
       buildCows: systems.buildCows,
       buildAltars: systems.buildAltars,
     });
+    systems.buildFunhouse({ hemisphere, sun });
+  }
+
+  function getThemeLook(themeName) {
+    if (themeName === "funhouse") {
+      return {
+        ...funhouseLook,
+        floorMap: funhouseGroundTexture,
+        roughness: 0.95,
+        ceilingEmissive: 0x000000,
+        ceilingVisible: false,
+      };
+    }
+    const forest = themeName === "forest";
+    return {
+      background: forest ? 0x4a2468 : 0x050707,
+      fog: forest ? 0x3f255f : 0x06100f,
+      fogDensity: forest ? 0.026 : 0.045,
+      floor: forest ? 0x1b3b20 : 0x17201f,
+      floorMap: forest ? forestGroundTexture : null,
+      roughness: forest ? 0.9 : 0.72,
+      ceiling: forest ? 0x5e347b : 0x111818,
+      ceilingEmissive: forest ? 0x1b0a2e : 0x000000,
+      ceilingVisible: !forest,
+      hemisphere: MAZE_HEMISPHERE,
+      sun: MAZE_SUN,
+    };
   }
 
   function applyTheme(themeName) {
@@ -81,25 +120,33 @@ export function createGameCoordinator({
     }
     state.theme = themeName;
     const forest = themeName === "forest";
+    const look = getThemeLook(themeName);
     if (themeChanged) {
+      systems.resetFunhouse();
       systems.resetBloodMoonFeature();
       systems.resetModelZombies();
       systems.resetMirrorKeys();
     }
 
-    scene.background = new THREE.Color(forest ? 0x4a2468 : 0x050707);
-    scene.fog.color.setHex(forest ? 0x3f255f : 0x06100f);
-    scene.fog.density = forest ? 0.026 : 0.045;
-    floorMaterial.color.setHex(forest ? 0x1b3b20 : 0x17201f);
-    floorMaterial.map = forest ? forestGroundTexture : null;
-    floorMaterial.roughness = forest ? 0.9 : 0.72;
+    scene.background = new THREE.Color(look.background);
+    scene.fog.color.setHex(look.fog);
+    scene.fog.density = look.fogDensity;
+    floorMaterial.color.setHex(look.floor);
+    floorMaterial.map = look.floorMap;
+    floorMaterial.roughness = look.roughness;
     floorMaterial.needsUpdate = true;
-    ceilingMaterial.color.setHex(forest ? 0x5e347b : 0x111818);
-    ceilingMaterial.emissive?.setHex?.(forest ? 0x1b0a2e : 0x000000);
-    if (ceilingMesh) ceilingMesh.visible = !forest;
+    ceilingMaterial.color.setHex(look.ceiling);
+    ceilingMaterial.emissive?.setHex?.(look.ceilingEmissive);
+    if (ceilingMesh) ceilingMesh.visible = look.ceilingVisible;
+    hemisphere.color.setHex(look.hemisphere.sky);
+    hemisphere.groundColor.setHex(look.hemisphere.ground);
+    hemisphere.intensity = look.hemisphere.intensity;
+    sun.color.setHex(look.sun.color);
+    sun.intensity = look.sun.intensity;
 
-    systems.setMazeVisibility(!forest);
+    systems.setMazeVisibility(themeName === "mirror");
     systems.setForestVisibility(forest);
+    systems.setFunhouseVisibility(themeName === "funhouse");
     if (!forest) systems.hideInteractionPrompt();
     ui.setThemeSelection(themeName);
   }
@@ -118,6 +165,7 @@ export function createGameCoordinator({
     state.pitch = 0;
     state.player.copy(state.playerStart);
     systems.resetWeaponInspection();
+    systems.resetFunhouse();
     systems.resetBloodMoonFeature();
     systems.resetModelZombies();
     systems.resetCrows();
@@ -214,6 +262,7 @@ export function createGameCoordinator({
     systems.updateWorms(dt);
     systems.updateMirrorKeys(dt, clock.elapsedTime);
     systems.updateBloodMoonFeature(dt, clock.elapsedTime);
+    systems.updateFunhouse(dt, clock.elapsedTime);
     systems.updateForestAtmosphere(
       dt,
       clock.elapsedTime,
@@ -342,6 +391,7 @@ export function createGameCoordinator({
       }
       if (event.code === "KeyE" && !event.repeat) {
         systems.activateNearbyAltar();
+        systems.activateFunhouseLever();
       }
     });
 

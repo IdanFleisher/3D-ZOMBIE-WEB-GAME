@@ -5,7 +5,7 @@
 // Usage:
 //   import { audio } from './audio/audio.js';
 //   audio.init();                  // call inside a click handler (Start button)
-//   audio.startAmbient('maze');    // or 'forest'
+//   audio.startAmbient('maze');    // or 'forest' or 'funhouse'
 //   audio.weapon('laser');         // 'laser' | 'plasma' | 'cleaver' | 'rpg' | 'net'
 //   audio.explosion();             // when a rocket detonates
 //   audio.setBloodMoon(true);      // when the Blood Moon starts
@@ -19,7 +19,9 @@ let ambientNodes = [];
 let screechTimer = null;
 let answerTimer = null;
 let pingTimer = null;
+let musicBoxTimer = null;
 let heartTimer = null;
+let tuneNodes = []; // scheduled carousel / music-box notes, stopped with the ambient
 let world = 'maze';
 let bloodMoon = false;
 let health = 1;
@@ -330,6 +332,16 @@ const events = {
   // Close-range zombie groan (play when a zombie notices or attacks you).
   groan(o = {}) {
     zombieGroan(o);
+  },
+
+  // Funhouse: the music box winding down before the Hall of Mirrors shifts.
+  shiftWarning(o = {}) {
+    musicBoxWindDown(o);
+  },
+
+  // Funhouse: the carousel's out-of-tune waltz. opts.duration in seconds.
+  carousel(o = {}) {
+    carouselTune(o, o.duration ?? 15);
   },
 
   // Crow caw (for the forest crows).
@@ -677,7 +689,7 @@ function scheduleScreech() {
 
 function startDrone() {
   const t = ctx.currentTime;
-  const isMaze = world === 'maze';
+  const isMaze = world !== 'forest'; // the funhouse keeps the maze drone
   const root = isMaze ? 46 : 55;
 
   // low, slightly detuned saws + a tritone for unease
@@ -769,6 +781,167 @@ function schedulePing() {
   }, rand(6000, 16000));
 }
 
+// ---------- funhouse music box ----------
+
+// An original waltz in A minor: [semitones from A4, beats]. null = rest.
+const WALTZ = [
+  [0, 1], [3, 1], [7, 1], [12, 2], [10, 1],
+  [8, 1], [7, 1], [3, 1], [5, 2], [null, 1],
+  [7, 1], [8, 1], [7, 1], [3, 1], [2, 1], [0, 1],
+  [-2, 1], [-5, 1], [-1, 1], [0, 2], [null, 1],
+];
+// Each comb tooth is bent a different amount: the box is out of tune the
+// same way every time, which is creepier than random detune.
+const COMB_ERROR = { '-5': -38, '-2': 22, '-1': -14, 0: 9, 2: -27, 3: 31, 5: -19, 7: 16, 8: -33, 10: 26, 12: -21 };
+const A4 = 440;
+const semitone = (n) => A4 * Math.pow(2, n / 12);
+
+// One plucked steel tine: a sine plus a bright inharmonic overtone, ringing out.
+// Only the carousel tracks its notes (stopAmbient cuts it off); the short
+// phrases end on their own.
+function musicBoxNote(t, freq, { vol = 0.2, decay = 1.6, cents = 0, dest, reverb = 0.6, pan = 0, track = false }) {
+  const mix = ctx.createGain();
+  [
+    [1, 1, decay],
+    [4.2, 0.22, decay * 0.35],
+    [2, 0.12, decay * 0.6],
+  ].forEach(([mult, level, d]) => {
+    const s = ctx.createOscillator();
+    s.type = 'sine';
+    s.frequency.value = freq * mult;
+    s.detune.value = cents;
+    const g = ctx.createGain();
+    env(g, t, 0.003, vol * level, d);
+    s.connect(g);
+    g.connect(mix);
+    s.start(t);
+    s.stop(t + d + 0.1);
+    if (track) tuneNodes.push(s);
+  });
+  // tiny mechanical tick of the pin
+  const tick = noiseBurst(t, 0.012, 'highpass', 5000, 5000);
+  const tg = ctx.createGain();
+  env(tg, t, 0.001, vol * 0.25, 0.01);
+  tick.connect(tg);
+  tg.connect(mix);
+  if (dest) mix.connect(dest);
+  else out(mix, { pan, reverb });
+  return mix;
+}
+
+// Distant, warped fragment of the waltz drifting across the fairground:
+// slow, sagging pitch, notes that drop out.
+function distantMusicBox() {
+  if (!ctx || muted || ctx.state !== 'running' || world !== 'funhouse') return;
+  const t0 = ctx.currentTime + 0.05;
+  const far = filter('lowpass', 2200, 0.7);
+  const sum = ctx.createGain();
+  far.connect(sum);
+  out(sum, { pan: rand(-0.9, 0.9), vol: rand(0.35, 0.6), reverb: 1.2, bus: ambBus });
+  const start = Math.floor(Math.random() * 8);
+  const length = 6 + Math.floor(Math.random() * 8);
+  const beat = rand(0.48, 0.7);
+  const sag = rand(-60, -20); // the whole phrase droops as the spring runs down
+  let t = t0;
+  for (let i = 0; i < length; i++) {
+    const [n, beats] = WALTZ[(start + i) % WALTZ.length];
+    if (n !== null && Math.random() > 0.2) {
+      const cents = (COMB_ERROR[n] || 0) + sag * (i / length) + rand(-12, 12);
+      musicBoxNote(t, semitone(n + 12), { vol: 0.16, decay: 2.2, cents, dest: far });
+    }
+    t += beat * beats * (1 + i * 0.03);
+  }
+}
+
+function scheduleMusicBox() {
+  musicBoxTimer = setTimeout(() => {
+    distantMusicBox();
+    scheduleMusicBox();
+  }, rand(14000, 30000));
+}
+
+// The music box slowing to a stop over ~2 s, pitch sliding down with it.
+function musicBoxWindDown(o) {
+  const t0 = ctx.currentTime;
+  let t = t0;
+  let gap = 0.13;
+  for (let i = 0; i < 9 && t - t0 < 1.9; i++) {
+    const [n] = WALTZ[i % WALTZ.length];
+    const note = n === null ? 7 : n;
+    const cents = (COMB_ERROR[note] || 0) - i * i * 9;
+    musicBoxNote(t, semitone(note + 12), { vol: 0.24, decay: 1.2 + i * 0.12, cents, pan: o.pan, reverb: 0.5 });
+    // spring clicks between notes, slowing down too
+    const click = noiseBurst(t + gap * 0.5, 0.02, 'bandpass', 3200, 2400, 3);
+    const cg = ctx.createGain();
+    env(cg, t + gap * 0.5, 0.001, 0.08, 0.02);
+    click.connect(cg);
+    out(cg, o);
+    t += gap;
+    gap *= 1.32;
+  }
+  // final low, stretched note
+  musicBoxNote(t, semitone(-5), { vol: 0.22, decay: 2.4, cents: -70, pan: o.pan, reverb: 0.8 });
+}
+
+// The carousel: the waltz with an oom-pah bass, warbling pitch (a stretched
+// cylinder) and a fixed out-of-tune comb. It slows down at the end.
+function carouselTune(o, duration) {
+  stopTunes();
+  const t0 = ctx.currentTime + 0.05;
+  const bus = ctx.createGain();
+  bus.gain.setValueAtTime(1, t0);
+  bus.gain.setValueAtTime(1, t0 + duration - 0.8);
+  bus.gain.exponentialRampToValueAtTime(0.0001, t0 + duration + 0.6);
+  out(bus, { pan: o.pan || 0, vol: o.vol ?? 1, reverb: 0.5 });
+  tuneNodes.push({ stop: () => bus.disconnect() });
+  let t = t0;
+  let beat = 0.3;
+  let i = 0;
+  while (t < t0 + duration) {
+    const [n, beats] = WALTZ[i % WALTZ.length];
+    const elapsed = t - t0;
+    const wow = Math.sin(elapsed * 2 * Math.PI * 0.35) * 28;
+    const windDown = elapsed > duration - 2 ? (elapsed - (duration - 2)) / 2 : 0;
+    if (n !== null) {
+      musicBoxNote(t, semitone(n + 12), {
+        vol: 0.2,
+        decay: 1.1,
+        cents: (COMB_ERROR[n] || 0) + wow - windDown * 120,
+        dest: bus,
+        track: true,
+      });
+    }
+    // oom-pah: low note on beat one of each bar, chords after
+    if (i % 3 === 0) {
+      const bass = ctx.createOscillator();
+      bass.type = 'triangle';
+      bass.frequency.value = semitone(i % 6 === 0 ? -24 : -17);
+      bass.detune.value = wow * 0.5 - windDown * 120;
+      const bg = ctx.createGain();
+      env(bg, t, 0.01, 0.16, 0.45);
+      bass.connect(bg);
+      bg.connect(bus);
+      bass.start(t);
+      bass.stop(t + 0.6);
+      tuneNodes.push(bass);
+    }
+    t += beat * beats;
+    beat *= 1 + windDown * 0.08;
+    i++;
+  }
+}
+
+function stopTunes() {
+  tuneNodes.forEach((n) => {
+    try {
+      n.stop();
+    } catch (e) {
+      /* already stopped */
+    }
+  });
+  tuneNodes = [];
+}
+
 // ---------- heartbeat (low health) ----------
 
 function beat() {
@@ -827,7 +1000,7 @@ export const audio = {
     if (ctx.state === 'suspended') ctx.resume();
   },
 
-  // Begin the ambient bed. world: 'maze' | 'forest'
+  // Begin the ambient bed. world: 'maze' | 'forest' | 'funhouse'
   startAmbient(w = 'maze') {
     if (!ctx) return;
     this.stopAmbient();
@@ -836,6 +1009,7 @@ export const audio = {
     startWind();
     scheduleScreech();
     if (world === 'maze') schedulePing();
+    if (world === 'funhouse') scheduleMusicBox();
   },
 
   stopAmbient() {
@@ -851,7 +1025,9 @@ export const audio = {
     clearTimeout(screechTimer);
     clearTimeout(answerTimer);
     clearTimeout(pingTimer);
+    clearTimeout(musicBoxTimer);
     clearTimeout(heartTimer);
+    stopTunes();
   },
 
   // Fire a weapon sound. opts: { pan: -1..1, vol: 0..1 }
@@ -862,7 +1038,8 @@ export const audio = {
   },
 
   // Any one-shot event: 'cleaverHit', 'netHit', 'hurt', 'shard',
-  // 'exitUnlocked', 'altar', 'groan', 'caw'.
+  // 'exitUnlocked', 'altar', 'groan', 'caw', and in the funhouse
+  // 'shiftWarning' and 'carousel' ({ duration }).
   play(name, opts = {}) {
     if (!ctx || muted) return;
     const fn = events[name];

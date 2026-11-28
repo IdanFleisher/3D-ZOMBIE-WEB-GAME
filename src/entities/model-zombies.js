@@ -27,10 +27,17 @@ const NET_MIN_RADIUS = 0.18;
 const NET_TEXTURE_SPAN = 1.6;
 const RELEASE_TURN_SPEED = 3.5;
 const NOTICE_DISTANCE = 9;
+// A zombie stepping out of a Funhouse mirror shows only as a reflection in
+// the glass first, then climbs out.
+const EMERGE_REFLECTION_TIME = 1;
+const EMERGE_CLIMB_TIME = 1.3;
+const EMERGE_GHOST_TINT = 0xa8d8ff;
+const FUNHOUSE_STOP_DISTANCE = 0.95;
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const ZOMBIE_TRANSITIONS = {
   free: ["netted"],
   netted: ["netted", "free"],
+  emerging: ["free"],
 };
 
 export function createModelZombieSystem({
@@ -46,6 +53,7 @@ export function createModelZombieSystem({
   cellToWorld,
   worldToCell,
   findPath,
+  funhouseNavigation,
   endGame,
   spawnZombieExplosion,
   spawnBloodPool,
@@ -181,6 +189,8 @@ export function createModelZombieSystem({
       net: createZombieNet(group),
       turningAfterNet: false,
       noticedPlayer: false,
+      lured: false,
+      emergence: null,
       originalMaterials: [],
     };
 
@@ -216,21 +226,36 @@ export function createModelZombieSystem({
         zombie.group.visible = false;
         return;
       }
+      restoreZombieForm(zombie);
       const start = state.theme === "forest"
         ? findOpenForestSpot(42 + index * 3, 16 + index * 5, 1, index)
-        : cellToWorld(5 + index * 2, 3);
+        : state.theme === "funhouse"
+          ? funhouseNavigation.getStartPosition(index)
+          : cellToWorld(5 + index * 2, 3);
       zombie.group.position.set(start.x, 0, start.z);
       zombie.group.rotation.set(0, 0, 0);
       zombie.group.visible = true;
-      zombie.cell = worldToCell(zombie.group.position);
+      zombie.cell = currentCell(zombie);
       zombie.hurtFlash = 0;
       zombie.walkAction?.reset().play();
       setModelZombieTint(zombie, null);
     });
   }
 
+  function currentCell(zombie) {
+    return state.theme === "funhouse"
+      ? funhouseNavigation.worldToCell(zombie.group.position)
+      : worldToCell(zombie.group.position);
+  }
+
   function respawnModelZombie(zombie) {
-    if (state.theme === "forest") {
+    restoreZombieForm(zombie);
+    let mirror = null;
+    if (state.theme === "funhouse") {
+      const spawn = funhouseNavigation.chooseSpawn();
+      zombie.group.position.set(spawn.x, 0, spawn.z);
+      mirror = spawn.mirror;
+    } else if (state.theme === "forest") {
       const side = Math.floor(Math.random() * 4);
       const padding = 2;
       const x = side === 0
@@ -251,13 +276,93 @@ export function createModelZombieSystem({
       zombie.group.position.set(position.x, 0, position.z);
     }
 
-    zombie.cell = worldToCell(zombie.group.position);
+    zombie.cell = currentCell(zombie);
     zombie.group.visible = true;
     zombie.hurtFlash = 0;
     zombie.noticedPlayer = false;
     releaseNet(zombie);
     zombie.walkAction?.reset().play();
     setModelZombieTint(zombie, null);
+    if (mirror) emergeFromMirror(zombie, mirror);
+  }
+
+  // Phase 1: a flattened, pale copy pressed against the glass, flickering
+  // like a reflection; it cannot be hit. Phase 2: it climbs out of the wall.
+  function emergeFromMirror(zombie, mirror) {
+    zombie.status = "emerging";
+    zombie.emergence = { age: 0, mirror, climbing: false };
+    zombie.group.position.copy(mirror.face).addScaledVector(mirror.normal, 0.03);
+    zombie.group.position.y = 0;
+    faceDirection(zombie, mirror.normal);
+    zombie.group.scale.set(1, 1, 0.05);
+    zombie.targetObject.position.y = -100;
+    zombie.cell = mirror.freeCell;
+  }
+
+  function updateEmergence(zombie, dt) {
+    const emergence = zombie.emergence;
+    const { mirror } = emergence;
+    emergence.age += dt;
+    zombie.walkAction?.setEffectiveTimeScale(0.6);
+    zombie.mixer.update(dt);
+
+    if (emergence.age < EMERGE_REFLECTION_TIME) {
+      zombie.model.visible = Math.random() > 0.18;
+      setModelZombieTint(zombie, EMERGE_GHOST_TINT);
+      return;
+    }
+    if (!emergence.climbing) {
+      emergence.climbing = true;
+      zombie.group.scale.set(1, 1, 1);
+      zombie.model.visible = true;
+      zombie.targetObject.position.y = HITBOX_HEIGHT / 2;
+      setModelZombieTint(zombie, null);
+      onZombieAlert(zombie);
+    }
+    const progress = Math.min(1, (emergence.age - EMERGE_REFLECTION_TIME) / EMERGE_CLIMB_TIME);
+    const eased = progress * progress * (3 - 2 * progress);
+    zombie.group.position.lerpVectors(mirror.inside, mirror.exit, eased);
+    zombie.group.position.y = 0;
+    faceDirection(zombie, mirror.normal);
+    zombie.group.rotateX(0.38 * (1 - eased));
+    if (progress < 1) return;
+    zombie.emergence = null;
+    setZombieStatus(zombie, "free");
+    zombie.cell = currentCell(zombie);
+    zombie.turningAfterNet = true;
+  }
+
+  function restoreZombieForm(zombie) {
+    zombie.emergence = null;
+    if (zombie.status === "emerging") zombie.status = "free";
+    zombie.group.scale.set(1, 1, 1);
+    zombie.model.visible = true;
+    zombie.targetObject.position.y = HITBOX_HEIGHT / 2;
+    zombie.lured = false;
+  }
+
+  function faceDirection(zombie, direction) {
+    zombie.group.rotation.set(0, Math.atan2(direction.x, direction.z), 0);
+  }
+
+  // Funhouse: grid paths from the world's navigation, smoothed across open
+  // ground. The goal is the player, or the carousel while it lures.
+  function moveFunhouseZombie(zombie, dt) {
+    const goal = funhouseNavigation.getZombieGoal(zombie);
+    zombie.lured = goal.lured;
+    const waypoint = funhouseNavigation.getNextWaypoint(zombie, goal.position);
+    if (!waypoint) return false;
+    const position = zombie.group.position;
+    movementVector.set(waypoint.point.x - position.x, 0, waypoint.point.z - position.z);
+    const remaining = movementVector.length();
+    const stopDistance = waypoint.final ? (goal.lured ? 0.25 : FUNHOUSE_STOP_DISTANCE) : 0.01;
+    if (remaining < stopDistance) return false;
+    movementVector.multiplyScalar(Math.min(remaining, zombie.speed * dt) / remaining);
+    position.x += movementVector.x;
+    position.z += movementVector.z;
+    zombie.cell = funhouseNavigation.worldToCell(position);
+    if (goal.lured) faceDirection(zombie, movementVector);
+    return true;
   }
 
   function setZombieStatus(zombie, nextStatus) {
@@ -487,6 +592,10 @@ export function createModelZombieSystem({
 
     state.modelZombies.forEach((zombie) => {
       if (!zombie.group.visible) return;
+      if (zombie.status === "emerging") {
+        updateEmergence(zombie, dt);
+        return;
+      }
       if (zombie.status === "netted") updateNetStatus(zombie, dt);
       updateZombieNet(zombie.net, dt);
       const netted = zombie.status === "netted";
@@ -536,6 +645,8 @@ export function createModelZombieSystem({
           }
           moving = true;
         }
+      } else if (state.theme === "funhouse") {
+        if (!frozen) moving = moveFunhouseZombie(zombie, dt);
       } else if (!frozen) {
         const targetPath = findPath(zombie.cell, playerCell);
         if (targetPath.length > 1) {
@@ -559,7 +670,7 @@ export function createModelZombieSystem({
       const timeScale = moving && !frozen ? 1 : 0.18;
       zombie.walkAction?.setEffectiveTimeScale(netted ? 0 : timeScale);
       zombie.mixer.update(dt);
-      if (!netted) turnTowardPlayer(zombie, dt);
+      if (!netted && !zombie.lured) turnTowardPlayer(zombie, dt);
 
       const distance = tempVector
         .copy(zombie.group.position)
@@ -576,12 +687,10 @@ export function createModelZombieSystem({
           : 1;
         state.health = Math.max(0, state.health - 28 * damageMultiplier * dt);
         if (state.health <= 0) {
-          endGame(
-            "Caught",
-            state.theme === "forest"
-              ? "A zombie reached you in the woods."
-              : "A zombie reached you in the mirror maze.",
-          );
+          endGame("Caught", {
+            forest: "A zombie reached you in the woods.",
+            funhouse: "A zombie caught you at the carnival.",
+          }[state.theme] ?? "A zombie reached you in the mirror maze.");
         }
       }
 

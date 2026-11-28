@@ -18,6 +18,7 @@ export function createPlayerController({
   textureLoader,
   isForestBlocked,
   collidesWithMaze,
+  isFunhouseBlocked,
   resetPlasmaGun,
   resetCleaver,
   onCameraModeChanged,
@@ -159,6 +160,9 @@ export function createPlayerController({
   function collides(x, z, radius = PLAYER_RADIUS) {
     if (state.theme === "forest") {
       return isForestBlocked(x, z, radius);
+    }
+    if (state.theme === "funhouse") {
+      return isFunhouseBlocked(x, z, radius);
     }
     return collidesWithMaze(x, z, radius);
   }

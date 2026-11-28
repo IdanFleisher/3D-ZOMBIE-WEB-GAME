@@ -1,6 +1,12 @@
 import * as THREE from "three";
 import { zombieStarts } from "../core/constants.js";
 
+const KEY_LOOKS = {
+  mirror: { color: 0xb9ffef, emissive: 0x155d56, ring: 0xd4fff7, glow: 0x70ffcf, baseY: 1.15 },
+  forest: { color: 0xd7a8ff, emissive: 0x5b1d83, ring: 0xe4c4ff, glow: 0xc66cff, baseY: 1.0 },
+  funhouse: { color: 0xffd0ec, emissive: 0x8a1660, ring: 0xffe2f4, glow: 0xff6ec7, baseY: 1.15 },
+};
+
 export function createMirrorKeySystem({
   state,
   scene,
@@ -12,6 +18,7 @@ export function createMirrorKeySystem({
   findPath,
   isForestBlocked,
   findOpenForestSpot,
+  getFunhouseKeyPositions,
   showObjectiveMessage,
   endGame,
   onKeyCollected,
@@ -26,16 +33,17 @@ export function createMirrorKeySystem({
 
   function spawnMirrorKeys() {
     clearMirrorKeys();
-    const positions = state.theme === "forest"
-      ? getForestKeyPositions()
-      : getMazeKeyPositions();
+    const positions = {
+      forest: getForestKeyPositions,
+      funhouse: getFunhouseKeyPositions,
+    }[state.theme]?.() ?? getMazeKeyPositions();
+    const look = KEY_LOOKS[state.theme] ?? KEY_LOOKS.mirror;
 
     positions.slice(0, state.keysRequired).forEach((position, index) => {
       const group = new THREE.Group();
-      const forest = state.theme === "forest";
       const shardMaterial = new THREE.MeshPhysicalMaterial({
-        color: forest ? 0xd7a8ff : 0xb9ffef,
-        emissive: forest ? 0x5b1d83 : 0x155d56,
+        color: look.color,
+        emissive: look.emissive,
         emissiveIntensity: 1.2,
         metalness: 0.72,
         roughness: 0.12,
@@ -52,7 +60,7 @@ export function createMirrorKeySystem({
       group.add(shard);
 
       const ringMaterial = new THREE.MeshBasicMaterial({
-        color: forest ? 0xe4c4ff : 0xd4fff7,
+        color: look.ring,
         transparent: true,
         opacity: 0.64,
         blending: THREE.AdditiveBlending,
@@ -64,10 +72,10 @@ export function createMirrorKeySystem({
       ring.rotation.x = Math.PI / 2;
       group.add(ring);
 
-      const glow = new THREE.PointLight(forest ? 0xc66cff : 0x70ffcf, 2.2, 7);
+      const glow = new THREE.PointLight(look.glow, 2.2, 7);
       group.add(glow);
 
-      const baseY = forest ? 1.0 : 1.15;
+      const { baseY } = look;
       group.position.set(position.x, baseY, position.z);
       group.visible = false;
       scene.add(group);
@@ -79,6 +87,7 @@ export function createMirrorKeySystem({
         baseY,
         phase: index * 2.1,
         collected: false,
+        site: position.site,
       });
     });
   }
