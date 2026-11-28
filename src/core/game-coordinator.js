@@ -12,6 +12,7 @@ export function createGameCoordinator({
   ceilingMaterial,
   forestGroundTexture,
   ui,
+  sound,
   systems,
 }) {
   let heldKnife;
@@ -19,6 +20,7 @@ export function createGameCoordinator({
   let heldRPG;
   let heldNetGun;
   let ceilingMesh;
+  let lastHealth = state.health;
   const clock = new THREE.Clock();
 
   function initialize() {
@@ -128,6 +130,8 @@ export function createGameCoordinator({
     systems.clearEffects();
     systems.updatePlayerCamera();
     updateHud();
+    lastHealth = state.health;
+    sound.healthChanged(state.health, state.health);
   }
 
   function startGame() {
@@ -146,6 +150,7 @@ export function createGameCoordinator({
     systems.clearMovementInput();
     systems.resetWeaponInspection();
     if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+    sound.suspend();
     ui.showPauseMessage();
     updateHud();
   }
@@ -155,6 +160,7 @@ export function createGameCoordinator({
     state.paused = false;
     ui.hideMenu();
     systems.clearMovementInput();
+    sound.resume();
     updateHud();
     canvas.requestPointerLock?.();
   }
@@ -168,6 +174,7 @@ export function createGameCoordinator({
 
     resetGame();
     applyTheme(themeName);
+    sound.changeWorld(themeName);
     state.running = true;
     state.paused = true;
     systems.setMirrorKeyVisibility(true);
@@ -217,9 +224,14 @@ export function createGameCoordinator({
     systems.updateEffects(dt);
     updateHud();
     systems.updateExitInteraction(dt);
+    if (state.health !== lastHealth) {
+      sound.healthChanged(state.health, lastHealth);
+      lastHealth = state.health;
+    }
   }
 
   function endGame(title, text) {
+    sound.stop();
     state.running = false;
     state.paused = false;
     state.isInspecting = false;
@@ -261,6 +273,10 @@ export function createGameCoordinator({
         } else {
           pauseGame();
         }
+        return;
+      }
+      if (event.code === "KeyM" && !event.repeat) {
+        ui.setMuted(sound.toggleMute());
         return;
       }
       if (state.paused) return;
@@ -330,6 +346,13 @@ export function createGameCoordinator({
     });
 
     window.addEventListener("keyup", systems.handlePlayerKeyUp);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        sound.suspend();
+      } else if (state.running && !state.paused) {
+        sound.resume();
+      }
+    });
     window.addEventListener("blur", systems.clearMovementInput);
     document.addEventListener("pointerlockchange", () => {
       if (document.pointerLockElement !== canvas) {
@@ -356,6 +379,7 @@ export function createGameCoordinator({
         resetGame();
         applyTheme(state.theme);
         startGame();
+        sound.start(state.theme);
       },
     });
   }

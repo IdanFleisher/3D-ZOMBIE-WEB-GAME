@@ -1,22 +1,23 @@
 import * as THREE from "three";
-import { createCombatSystem } from "./combat/combat-system.js?v=net-projectile";
+import { audio } from "./audio/audio.js?v=audio";
+import { createCombatSystem } from "./combat/combat-system.js?v=audio";
 import { createEffectsSystem } from "./combat/effects.js?v=dead-branch-cleanup";
-import { createGameCoordinator } from "./core/game-coordinator.js?v=net-projectile";
+import { createGameCoordinator } from "./core/game-coordinator.js?v=audio";
 import { createGameState } from "./core/state.js?v=net-gun-fsm";
 import { createCowSystem } from "./entities/cows.js";
-import { createCrowSystem } from "./entities/crows.js?v=forest-rpg-stability";
-import { createModelZombieSystem } from "./entities/model-zombies.js?v=net-mesh";
+import { createCrowSystem } from "./entities/crows.js?v=audio";
+import { createModelZombieSystem } from "./entities/model-zombies.js?v=audio";
 import { createWormSystem } from "./entities/worms.js?v=worm-smooth-motion";
 import { createZombieSystem } from "./entities/zombies.js?v=legacy-zombie-cleanup";
-import { createBloodMoonSystem } from "./features/blood-moon.js?v=net-gun-fsm";
-import { createMirrorKeySystem } from "./features/mirror-keys.js";
+import { createBloodMoonSystem } from "./features/blood-moon.js?v=audio";
+import { createMirrorKeySystem } from "./features/mirror-keys.js?v=audio";
 import { createPlayerController } from "./player/player-controller.js?v=third-person-look";
-import { createGameUI } from "./ui/game-ui.js?v=net-gun-fsm";
+import { createGameUI } from "./ui/game-ui.js?v=audio";
 import { createCleaverSystem } from "./weapons/cleaver.js";
 import { createLaserSystem } from "./weapons/laser.js";
-import { createNetGunSystem } from "./weapons/net-gun.js?v=net-mesh";
+import { createNetGunSystem } from "./weapons/net-gun.js?v=audio";
 import { createPlasmaSystem } from "./weapons/plasma.js";
-import { createRPGSystem } from "./weapons/rpg.js?v=forest-rpg-stability";
+import { createRPGSystem } from "./weapons/rpg.js?v=audio";
 import { createForestSystem } from "./world/forest.js?v=forest-perf-1";
 import { createMazeSystem } from "./world/maze.js?v=mirror-walls";
 
@@ -69,6 +70,93 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.localClippingEnabled = true;
+
+const PLAYER_MAX_HEALTH = 100;
+const WEAPON_SOUNDS = {
+  laser: "laser",
+  plasma: "plasma",
+  knife: "cleaver",
+  rpg: "rpg",
+  net: "net",
+};
+const HURT_SOUND_INTERVAL = 0.5;
+const GROAN_SOUND_INTERVAL = 6;
+const CAW_SOUND_INTERVAL = 2.5;
+const soundOffset = new THREE.Vector3();
+const soundRight = new THREE.Vector3();
+const groanSoundTimes = new Map();
+let nextHurtSound = 0;
+let nextCawSound = 0;
+
+// Stereo pan and 0..1 distance of a world position, seen from the camera.
+function getSoundPlacement(position, range) {
+  soundOffset.copy(position).sub(camera.position).setY(0);
+  const distance = soundOffset.length();
+  if (distance < 0.001) return { pan: 0, distance: 0 };
+  soundRight.set(1, 0, 0).applyQuaternion(camera.quaternion).setY(0).normalize();
+  return {
+    pan: soundRight.dot(soundOffset.divideScalar(distance)) * 0.8,
+    distance: Math.min(1, distance / range),
+  };
+}
+
+function playPlacedSound(name, position, range) {
+  const { pan, distance } = getSoundPlacement(position, range);
+  audio.play(name, { pan, vol: 1 - distance * 0.75 });
+}
+
+function resetSoundCooldowns() {
+  nextHurtSound = 0;
+  nextCawSound = 0;
+  groanSoundTimes.clear();
+}
+
+const AMBIENTS = { mirror: "maze", forest: "forest" };
+
+const sound = {
+  start(theme) {
+    resetSoundCooldowns();
+    audio.init();
+    audio.startAmbient(AMBIENTS[theme]);
+  },
+  changeWorld(theme) {
+    resetSoundCooldowns();
+    audio.startAmbient(AMBIENTS[theme]);
+  },
+  stop: () => audio.stopAmbient(),
+  suspend: () => audio.suspend(),
+  resume: () => audio.resume(),
+  toggleMute: () => audio.toggleMute(),
+  healthChanged(health, previous) {
+    audio.setHealth(health / PLAYER_MAX_HEALTH);
+    if (health < previous && state.time >= nextHurtSound) {
+      nextHurtSound = state.time + HURT_SOUND_INTERVAL;
+      audio.play("hurt");
+    }
+  },
+};
+
+function onZombieAlert(zombie) {
+  if (state.time < (groanSoundTimes.get(zombie) ?? 0)) return;
+  groanSoundTimes.set(zombie, state.time + GROAN_SOUND_INTERVAL);
+  playPlacedSound("groan", zombie.group.position, 25);
+}
+
+function onCrowSwoop(position) {
+  if (state.time < nextCawSound) return;
+  nextCawSound = state.time + CAW_SOUND_INTERVAL;
+  playPlacedSound("caw", position, 30);
+}
+
+function onExplosion(position) {
+  const { pan, distance } = getSoundPlacement(position, 45);
+  audio.explosion({ pan }, distance);
+}
+
+function onKeyCollected(collected, required) {
+  audio.play("shard");
+  if (collected >= required) audio.play("exitUnlocked");
+}
 
 const loader = new THREE.TextureLoader();
 const wallTexture = loader.load("./assets/mirror-wall.png");
@@ -184,6 +272,7 @@ const {
   camera,
   forestObjects,
   showDamageSplash,
+  onCrowSwoop,
 });
 const forestAtmosphereUpdaters = {
   updateCrows,
@@ -207,6 +296,7 @@ const {
   findOpenForestSpot,
   showObjectiveMessage,
   endGame,
+  onKeyCollected,
 });
 const {
   buildEffects,
@@ -245,6 +335,7 @@ const {
   endGame,
   spawnZombieExplosion,
   spawnBloodPool,
+  onZombieAlert,
 });
 const {
   updateZombieSpawns,
@@ -271,6 +362,8 @@ const {
   isForestBlocked,
   showObjectiveMessage,
   spawnReinforcementZombie,
+  onAltarActivated: () => audio.play("altar"),
+  onBloodMoonChanged: (active) => audio.setBloodMoon(active),
 });
 const {
   createPlasmaGun,
@@ -325,6 +418,7 @@ const {
   applyExplosionDamage,
   showDamageSplash,
   endGame,
+  onExplosion,
 });
 const {
   createNetGun,
@@ -342,6 +436,7 @@ const {
   getFiringOrigin,
   findProjectileHit,
   netZombie,
+  onNetHit: (position) => playPlacedSound("netHit", position, 30),
 });
 const {
   createPlayerSprite,
@@ -383,6 +478,8 @@ combatApi = createCombatSystem({
   drawCleaverSlash,
   fireRPG,
   fireNet,
+  onWeaponFired: (weapon) => audio.weapon(WEAPON_SOUNDS[weapon]),
+  onCleaverHit: () => audio.play("cleaverHit"),
   severModelZombie,
   severTarget,
   spawnZombieExplosion,
@@ -407,6 +504,7 @@ coordinator = createGameCoordinator({
   ceilingMaterial,
   forestGroundTexture,
   ui,
+  sound,
   systems: {
     buildMaze,
     setMazeVisibility,

@@ -38,7 +38,7 @@ vendor_lock = threading.Lock()
 EXPOSED = [
     "state", "scene", "camera", "renderer", "cows", "crows", "worms",
     "combatApi", "isForestBlocked", "updatePlayerCamera", "collidesWithMaze",
-    "forestTreeColliders", "netZombie",
+    "forestTreeColliders", "netZombie", "audio",
 ]
 # A suite that throws while loading never calls run(), so report the error
 # here instead of waiting for the timeout.
@@ -207,6 +207,7 @@ def attempt_suite(name, chrome, timeout):
             chrome, "--headless=new", "--no-first-run", "--no-default-browser-check",
             "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
             "--ignore-gpu-blocklist", "--mute-audio", "--window-size=960,540",
+            "--autoplay-policy=no-user-gesture-required",
             "--user-data-dir=" + profile,
             "http://127.0.0.1:%d/index.html" % server.server_address[1],
         ],

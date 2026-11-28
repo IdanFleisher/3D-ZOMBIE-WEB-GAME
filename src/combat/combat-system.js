@@ -23,6 +23,8 @@ export function createCombatSystem({
   drawCleaverSlash,
   fireRPG,
   fireNet,
+  onWeaponFired,
+  onCleaverHit,
   severModelZombie,
   severTarget,
   spawnZombieExplosion,
@@ -61,6 +63,7 @@ export function createCombatSystem({
     const direction = getAimDirection();
     if (weapon.projectile) {
       if (!projectileLaunchers[state.currentWeapon](direction)) return;
+      onWeaponFired(state.currentWeapon);
       state.lastShot = now;
       flashCrosshair();
       return;
@@ -68,6 +71,7 @@ export function createCombatSystem({
 
     state.lastShot = now;
     if (consumesAmmo) state.ammo -= 1;
+    onWeaponFired(state.currentWeapon);
     const rayOrigin = camera.position.clone();
     const origin = getFiringOrigin();
     const hit = findWeaponHit(rayOrigin, direction, weapon);
@@ -452,6 +456,7 @@ export function createCombatSystem({
     hitPosition.y = Math.max(0.55, hitPosition.y);
 
     if (weapon.melee && hit.targetType === "modelZombie") {
+      onCleaverHit();
       severModelZombie(hit, hitPosition, direction);
     } else if (weapon.melee && hit.targetType === "cow") {
       severTarget(hit, hitPosition, direction);

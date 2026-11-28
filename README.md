@@ -64,6 +64,7 @@ http://127.0.0.1:5173/
 - `V`: Toggle camera mode
 - `E`: Interact
 - `R`: Reload/refill current ranged weapon
+- `M`: Mute / unmute sound
 - `Esc`: Pause / continue
 
 ## Running Tests

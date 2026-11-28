@@ -14,6 +14,7 @@ export function createGameUI({ state, canvas }) {
   const ammo = document.querySelector("#ammo");
   const ammoLabel = ammo.previousElementSibling;
   const distance = document.querySelector("#distance");
+  const sound = document.querySelector("#sound");
   let messageTimeoutId = 0;
 
   function updateHud(weapon) {
@@ -38,6 +39,10 @@ export function createGameUI({ state, canvas }) {
       return "Reloading";
     }
     return String(state[weapon.ammoKey ?? "ammo"]);
+  }
+
+  function setMuted(muted) {
+    sound.textContent = muted ? "Muted" : "On";
   }
 
   function showWeaponSwitch(weapon) {
@@ -129,6 +134,7 @@ export function createGameUI({ state, canvas }) {
     hideMenu,
     showEndMessage,
     showPauseMessage,
+    setMuted,
     bindControls,
   };
 }

@@ -14,6 +14,7 @@ export function createMirrorKeySystem({
   findOpenForestSpot,
   showObjectiveMessage,
   endGame,
+  onKeyCollected,
 }) {
   function resetMirrorKeys() {
     state.keysCollected = 0;
@@ -94,6 +95,7 @@ export function createMirrorKeySystem({
       key.collected = true;
       setMirrorKeyRenderState(key, false);
       state.keysCollected += 1;
+      onKeyCollected(state.keysCollected, state.keysRequired);
 
       if (state.keysCollected >= state.keysRequired) {
         state.exitUnlocked = true;

@@ -14,6 +14,7 @@ export function createCrowSystem({
   camera,
   forestObjects,
   showDamageSplash,
+  onCrowSwoop,
 }) {
   const crows = [];
   const swoopTarget = new THREE.Vector3();
@@ -96,6 +97,7 @@ export function createCrowSystem({
       crow.attackCooldown -= dt * state.bloodMoon.crowCooldownMultiplier;
       if (crow.attackCooldown <= 0 && crow.attackTime <= 0) {
         crow.attackTime = 2.2;
+        onCrowSwoop(crow.sprite.position);
         crow.attackCooldown = state.bloodMoon.active
           ? 3.6 + Math.random() * 3
           : 7.5 + Math.random() * 6;

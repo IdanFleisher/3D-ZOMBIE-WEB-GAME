@@ -16,6 +16,8 @@ export function createBloodMoonSystem({
   isForestBlocked,
   showObjectiveMessage,
   spawnReinforcementZombie,
+  onAltarActivated,
+  onBloodMoonChanged,
 }) {
   function buildAltars() {
     const positions = getAltarPositions();
@@ -164,6 +166,7 @@ export function createBloodMoonSystem({
 
     altar.used = true;
     applyAltarReward(altar.rewardType);
+    onAltarActivated();
     startBloodMoon();
     hideInteractionPrompt();
   }
@@ -193,6 +196,7 @@ export function createBloodMoonSystem({
     moon.spawnMultiplier = 1;
     moon.crowCooldownMultiplier = 1;
     if (forceVisualReset) moon.intensity = 0;
+    if (wasActive || forceVisualReset) onBloodMoonChanged(false);
 
     if (forceVisualReset && state.theme === "forest") {
       scene.background.copy(FOREST_BACKGROUND_COLOR);
@@ -286,6 +290,7 @@ export function createBloodMoonSystem({
     moon.spawnMultiplier = 2.35;
     moon.crowCooldownMultiplier = 2.1;
     state.zombieSpawnTimer = Math.min(state.zombieSpawnTimer, 2.5);
+    onBloodMoonChanged(true);
     spawnReinforcementZombie();
   }
 

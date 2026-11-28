@@ -26,6 +26,7 @@ const NET_SEGMENTS = 20;
 const NET_MIN_RADIUS = 0.18;
 const NET_TEXTURE_SPAN = 1.6;
 const RELEASE_TURN_SPEED = 3.5;
+const NOTICE_DISTANCE = 9;
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const ZOMBIE_TRANSITIONS = {
   free: ["netted"],
@@ -48,6 +49,7 @@ export function createModelZombieSystem({
   endGame,
   spawnZombieExplosion,
   spawnBloodPool,
+  onZombieAlert,
 }) {
   const tempVector = new THREE.Vector3();
   const desiredVector = new THREE.Vector3();
@@ -178,6 +180,7 @@ export function createModelZombieSystem({
       bones: collectBones(instance),
       net: createZombieNet(group),
       turningAfterNet: false,
+      noticedPlayer: false,
       originalMaterials: [],
     };
 
@@ -208,6 +211,7 @@ export function createModelZombieSystem({
   function resetModelZombies() {
     state.modelZombies.forEach((zombie, index) => {
       releaseNet(zombie);
+      zombie.noticedPlayer = false;
       if (index >= state.maxActiveZombies) {
         zombie.group.visible = false;
         return;
@@ -250,6 +254,7 @@ export function createModelZombieSystem({
     zombie.cell = worldToCell(zombie.group.position);
     zombie.group.visible = true;
     zombie.hurtFlash = 0;
+    zombie.noticedPlayer = false;
     releaseNet(zombie);
     zombie.walkAction?.reset().play();
     setModelZombieTint(zombie, null);
@@ -560,7 +565,12 @@ export function createModelZombieSystem({
         .copy(zombie.group.position)
         .setY(1.35)
         .distanceTo(state.player);
+      if (!frozen && !zombie.noticedPlayer && distance < NOTICE_DISTANCE) {
+        zombie.noticedPlayer = true;
+        onZombieAlert(zombie);
+      }
       if (!frozen && distance < 1.35) {
+        onZombieAlert(zombie);
         const damageMultiplier = state.theme === "forest"
           ? state.bloodMoon.zombieDamageMultiplier
           : 1;

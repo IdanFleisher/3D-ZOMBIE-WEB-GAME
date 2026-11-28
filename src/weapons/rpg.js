@@ -29,6 +29,7 @@ export function createRPGSystem({
   applyExplosionDamage,
   showDamageSplash,
   endGame,
+  onExplosion,
 }) {
   const activeRockets = [];
   const particles = [];
@@ -367,6 +368,7 @@ export function createRPGSystem({
   }
 
   function detonateRPG(position) {
+    onExplosion(position);
     spawnExplosionParticles(position);
     activateExplosionLight(position);
 
