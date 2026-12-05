@@ -9,6 +9,7 @@ const MOVEMENT_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
 const CAMERA_RADIUS = 0.3;
 const CAMERA_BOOM_STEPS = 12;
 const CAMERA_FOLLOW_RATE = 0.35;
+const CAMERA_CEILING_GAP = 0.3;
 
 export function createPlayerController({
   state,
@@ -19,6 +20,8 @@ export function createPlayerController({
   isForestBlocked,
   collidesWithMaze,
   isFunhouseBlocked,
+  isCatacombsBlocked,
+  getCeilingHeight = () => Infinity,
   resetPlasmaGun,
   resetCleaver,
   onCameraModeChanged,
@@ -75,7 +78,8 @@ export function createPlayerController({
         state.player.clone()
           .add(forward.clone().multiplyScalar(-2.5))
           .add(right.multiplyScalar(0.85))
-          .setY(state.player.y + 1.5),
+          // Stay under a low ceiling (the Catacombs).
+          .setY(Math.min(state.player.y + 1.5, getCeilingHeight() - CAMERA_CEILING_GAP)),
       );
       if (instant) {
         camera.position.copy(cameraPosition);
@@ -163,6 +167,9 @@ export function createPlayerController({
     }
     if (state.theme === "funhouse") {
       return isFunhouseBlocked(x, z, radius);
+    }
+    if (state.theme === "catacombs") {
+      return isCatacombsBlocked(x, z, radius);
     }
     return collidesWithMaze(x, z, radius);
   }

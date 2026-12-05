@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>MAZE</title>
-    <link rel="stylesheet" href="./styles.css?v=funhouse">
+    <link rel="stylesheet" href="./styles.css?v=catacombs">
     <script type="importmap">
       {
         "imports": {
@@ -35,6 +35,11 @@
           <span class="label">Sound (M)</span>
           <strong id="sound">On</strong>
         </div>
+        <div class="hud-panel battery-panel" id="battery-panel" hidden>
+          <span class="label">Battery (F)</span>
+          <strong id="battery">100%</strong>
+          <span class="battery-meter" aria-hidden="true"><span id="battery-fill"></span></span>
+        </div>
       </section>
 
       <div id="crosshair" aria-hidden="true"></div>
@@ -57,12 +62,13 @@
             <button class="theme-option selected" type="button" data-theme="mirror">MAZE</button>
             <button class="theme-option" type="button" data-theme="forest">FOREST</button>
             <button class="theme-option" type="button" data-theme="funhouse">FUNHOUSE</button>
+            <button class="theme-option" type="button" data-theme="catacombs">CATACOMBS</button>
           </div>
           <button id="start">Start</button>
         </div>
       </section>
     </main>
 
-    <script type="module" src="./src/game.js?v=funhouse"></script>
+    <script type="module" src="./src/game.js?v=debug"></script>
   </body>
 </html>

@@ -32,7 +32,7 @@ const NOTICE_DISTANCE = 9;
 const EMERGE_REFLECTION_TIME = 1;
 const EMERGE_CLIMB_TIME = 1.3;
 const EMERGE_GHOST_TINT = 0xa8d8ff;
-const FUNHOUSE_STOP_DISTANCE = 0.95;
+const GRID_STOP_DISTANCE = 0.95;
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const ZOMBIE_TRANSITIONS = {
   free: ["netted"],
@@ -54,6 +54,7 @@ export function createModelZombieSystem({
   worldToCell,
   findPath,
   funhouseNavigation,
+  catacombsNavigation,
   endGame,
   spawnZombieExplosion,
   spawnBloodPool,
@@ -218,7 +219,15 @@ export function createModelZombieSystem({
     return zombie;
   }
 
+  // Worlds with their own grid navigation (paths, spawns, goals).
+  function gridNavigation() {
+    if (state.theme === "funhouse") return funhouseNavigation;
+    if (state.theme === "catacombs") return catacombsNavigation;
+    return null;
+  }
+
   function resetModelZombies() {
+    const navigation = gridNavigation();
     state.modelZombies.forEach((zombie, index) => {
       releaseNet(zombie);
       zombie.noticedPlayer = false;
@@ -229,8 +238,8 @@ export function createModelZombieSystem({
       restoreZombieForm(zombie);
       const start = state.theme === "forest"
         ? findOpenForestSpot(42 + index * 3, 16 + index * 5, 1, index)
-        : state.theme === "funhouse"
-          ? funhouseNavigation.getStartPosition(index)
+        : navigation
+          ? navigation.getStartPosition(index)
           : cellToWorld(5 + index * 2, 3);
       zombie.group.position.set(start.x, 0, start.z);
       zombie.group.rotation.set(0, 0, 0);
@@ -239,22 +248,22 @@ export function createModelZombieSystem({
       zombie.hurtFlash = 0;
       zombie.walkAction?.reset().play();
       setModelZombieTint(zombie, null);
+      navigation?.onSpawn?.(zombie);
     });
   }
 
   function currentCell(zombie) {
-    return state.theme === "funhouse"
-      ? funhouseNavigation.worldToCell(zombie.group.position)
-      : worldToCell(zombie.group.position);
+    return (gridNavigation()?.worldToCell ?? worldToCell)(zombie.group.position);
   }
 
   function respawnModelZombie(zombie) {
     restoreZombieForm(zombie);
+    const navigation = gridNavigation();
     let mirror = null;
-    if (state.theme === "funhouse") {
-      const spawn = funhouseNavigation.chooseSpawn();
+    if (navigation) {
+      const spawn = navigation.chooseSpawn();
       zombie.group.position.set(spawn.x, 0, spawn.z);
-      mirror = spawn.mirror;
+      mirror = spawn.mirror ?? null;
     } else if (state.theme === "forest") {
       const side = Math.floor(Math.random() * 4);
       const padding = 2;
@@ -283,6 +292,7 @@ export function createModelZombieSystem({
     releaseNet(zombie);
     zombie.walkAction?.reset().play();
     setModelZombieTint(zombie, null);
+    navigation?.onSpawn?.(zombie);
     if (mirror) emergeFromMirror(zombie, mirror);
   }
 
@@ -345,22 +355,24 @@ export function createModelZombieSystem({
     zombie.group.rotation.set(0, Math.atan2(direction.x, direction.z), 0);
   }
 
-  // Funhouse: grid paths from the world's navigation, smoothed across open
-  // ground. The goal is the player, or the carousel while it lures.
-  function moveFunhouseZombie(zombie, dt) {
-    const goal = funhouseNavigation.getZombieGoal(zombie);
+  // Grid worlds (Funhouse, Catacombs): paths from the world's navigation,
+  // smoothed across open ground. The world picks the goal: the player, or
+  // somewhere else ("lured": the carousel, a search spot, a wander point).
+  function moveGridZombie(zombie, dt, navigation) {
+    const goal = navigation.getZombieGoal(zombie);
     zombie.lured = goal.lured;
-    const waypoint = funhouseNavigation.getNextWaypoint(zombie, goal.position);
+    const waypoint = navigation.getNextWaypoint(zombie, goal.position);
     if (!waypoint) return false;
     const position = zombie.group.position;
     movementVector.set(waypoint.point.x - position.x, 0, waypoint.point.z - position.z);
     const remaining = movementVector.length();
-    const stopDistance = waypoint.final ? (goal.lured ? 0.25 : FUNHOUSE_STOP_DISTANCE) : 0.01;
+    const stopDistance = waypoint.final ? (goal.lured ? 0.25 : GRID_STOP_DISTANCE) : 0.01;
     if (remaining < stopDistance) return false;
-    movementVector.multiplyScalar(Math.min(remaining, zombie.speed * dt) / remaining);
+    const step = zombie.speed * (goal.speedScale ?? 1) * dt;
+    movementVector.multiplyScalar(Math.min(remaining, step) / remaining);
     position.x += movementVector.x;
     position.z += movementVector.z;
-    zombie.cell = funhouseNavigation.worldToCell(position);
+    zombie.cell = navigation.worldToCell(position);
     if (goal.lured) faceDirection(zombie, movementVector);
     return true;
   }
@@ -589,6 +601,7 @@ export function createModelZombieSystem({
 
   function updateModelZombies(dt) {
     const playerCell = worldToCell(state.player);
+    const navigation = gridNavigation();
 
     state.modelZombies.forEach((zombie) => {
       if (!zombie.group.visible) return;
@@ -645,8 +658,8 @@ export function createModelZombieSystem({
           }
           moving = true;
         }
-      } else if (state.theme === "funhouse") {
-        if (!frozen) moving = moveFunhouseZombie(zombie, dt);
+      } else if (navigation) {
+        if (!frozen) moving = moveGridZombie(zombie, dt, navigation);
       } else if (!frozen) {
         const targetPath = findPath(zombie.cell, playerCell);
         if (targetPath.length > 1) {
@@ -676,9 +689,14 @@ export function createModelZombieSystem({
         .copy(zombie.group.position)
         .setY(1.35)
         .distanceTo(state.player);
-      if (!frozen && !zombie.noticedPlayer && distance < NOTICE_DISTANCE) {
+      // In the Catacombs a zombie notices you when it senses you (light,
+      // shots, or right beside it), and can lose you again.
+      const hunting = navigation?.isHunting ? navigation.isHunting(zombie) : distance < NOTICE_DISTANCE;
+      if (!frozen && !zombie.noticedPlayer && hunting) {
         zombie.noticedPlayer = true;
         onZombieAlert(zombie);
+      } else if (navigation?.isHunting && !hunting) {
+        zombie.noticedPlayer = false;
       }
       if (!frozen && distance < 1.35) {
         onZombieAlert(zombie);
@@ -690,6 +708,7 @@ export function createModelZombieSystem({
           endGame("Caught", {
             forest: "A zombie reached you in the woods.",
             funhouse: "A zombie caught you at the carnival.",
+            catacombs: "The dead found you in the dark.",
           }[state.theme] ?? "A zombie reached you in the mirror maze.");
         }
       }

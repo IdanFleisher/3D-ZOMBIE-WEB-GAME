@@ -5,7 +5,27 @@ const KEY_LOOKS = {
   mirror: { color: 0xb9ffef, emissive: 0x155d56, ring: 0xd4fff7, glow: 0x70ffcf, baseY: 1.15 },
   forest: { color: 0xd7a8ff, emissive: 0x5b1d83, ring: 0xe4c4ff, glow: 0xc66cff, baseY: 1.0 },
   funhouse: { color: 0xffd0ec, emissive: 0x8a1660, ring: 0xffe2f4, glow: 0xff6ec7, baseY: 1.15 },
+  // halo: a faint glint that ignores fog, so shards show from far off in the dark.
+  catacombs: { color: 0xcdf3ff, emissive: 0x2a6f8a, ring: 0xd8f6ff, glow: 0x7fd8ff, baseY: 1.1, halo: 0.5 },
 };
+
+let haloTexture = null;
+function getHaloTexture() {
+  if (haloTexture) return haloTexture;
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const context = canvas.getContext("2d");
+  const gradient = context.createRadialGradient(32, 32, 1, 32, 32, 31);
+  gradient.addColorStop(0, "rgba(255, 255, 255, 1)");
+  gradient.addColorStop(0.18, "rgba(255, 255, 255, 0.45)");
+  gradient.addColorStop(1, "rgba(255, 255, 255, 0)");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 64, 64);
+  haloTexture = new THREE.CanvasTexture(canvas);
+  haloTexture.colorSpace = THREE.SRGBColorSpace;
+  return haloTexture;
+}
 
 export function createMirrorKeySystem({
   state,
@@ -19,6 +39,7 @@ export function createMirrorKeySystem({
   isForestBlocked,
   findOpenForestSpot,
   getFunhouseKeyPositions,
+  getCatacombsKeyPositions,
   showObjectiveMessage,
   endGame,
   onKeyCollected,
@@ -36,6 +57,7 @@ export function createMirrorKeySystem({
     const positions = {
       forest: getForestKeyPositions,
       funhouse: getFunhouseKeyPositions,
+      catacombs: getCatacombsKeyPositions,
     }[state.theme]?.() ?? getMazeKeyPositions();
     const look = KEY_LOOKS[state.theme] ?? KEY_LOOKS.mirror;
 
@@ -75,6 +97,21 @@ export function createMirrorKeySystem({
       const glow = new THREE.PointLight(look.glow, 2.2, 7);
       group.add(glow);
 
+      let halo = null;
+      if (look.halo) {
+        halo = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: getHaloTexture(),
+          color: look.glow,
+          opacity: look.halo,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          fog: false,
+        }));
+        halo.scale.setScalar(1.7);
+        group.add(halo);
+      }
+
       const { baseY } = look;
       group.position.set(position.x, baseY, position.z);
       group.visible = false;
@@ -84,6 +121,7 @@ export function createMirrorKeySystem({
         shard,
         ring,
         glow,
+        halo,
         baseY,
         phase: index * 2.1,
         collected: false,
@@ -276,6 +314,7 @@ export function createMirrorKeySystem({
   function setMirrorKeyRenderState(key, visible) {
     key.shard.visible = visible;
     key.ring.visible = visible;
+    if (key.halo) key.halo.visible = visible;
     key.glow.intensity = visible ? 2.2 : 0;
   }
 

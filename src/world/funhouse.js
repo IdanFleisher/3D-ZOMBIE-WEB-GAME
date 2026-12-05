@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { PLAYER_RADIUS, WALL_HEIGHT } from "../core/constants.js";
-import { createGridMap } from "./maze.js?v=funhouse";
+import { createGridMap, createGridNavigator } from "./maze.js?v=catacombs";
 import { HALL, createHall } from "./funhouse-hall.js?v=funhouse";
 import {
   FACE_MOUTH,
@@ -116,6 +116,8 @@ export function createFunhouseSystem({
 
   const grid = Array.from({ length: ROWS }, () => Array(COLS).fill("."));
   const map = createGridMap(grid, CELL, { blocked: "#o", solid: "#" });
+  const gridNav = createGridNavigator(map, { cacheKey: "funhousePath", getVersion: () => navVersion });
+  const { isLineClear, nearestOpenCell, getNextWaypoint } = gridNav;
   const circles = [];
   const segments = [];
   const funhouseSolids = [];
@@ -152,7 +154,6 @@ export function createFunhouseSystem({
   const carouselState = { running: false, remaining: 0, cooldown: 0, angle: 0, speed: 0 };
   const mirrorReservations = [];
   let navVersion = 0;
-  let pathRecomputes = 0;
   let safetyCorrections = 0;
   let leverUsed = false;
   let promptShown = false;
@@ -908,43 +909,6 @@ export function createFunhouseSystem({
     return segments.some((segment) => distanceToSegment(x, z, segment.a, segment.b) < segment.radius + radius);
   }
 
-  function isNavBlocked(x, z, radius) {
-    return [
-      [x - radius, z - radius],
-      [x + radius, z - radius],
-      [x - radius, z + radius],
-      [x + radius, z + radius],
-    ].some(([px, pz]) => map.isWall(Math.round(px / CELL), Math.round(pz / CELL)));
-  }
-
-  function isLineClear(from, to, radius = 0.4) {
-    const dx = to.x - from.x;
-    const dz = to.z - from.z;
-    const steps = Math.ceil(Math.hypot(dx, dz) / 0.5);
-    for (let step = 1; step <= steps; step += 1) {
-      const t = step / steps;
-      if (isNavBlocked(from.x + dx * t, from.z + dz * t, radius)) return false;
-    }
-    return true;
-  }
-
-  function nearestOpenCell(cell) {
-    if (!map.isWall(cell.x, cell.z)) return cell;
-    for (let ring = 1; ring <= 4; ring += 1) {
-      let best = null;
-      for (let dz = -ring; dz <= ring; dz += 1) {
-        for (let dx = -ring; dx <= ring; dx += 1) {
-          if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
-          if (map.isWall(cell.x + dx, cell.z + dz)) continue;
-          const distance = dx * dx + dz * dz;
-          if (!best || distance < best.distance) best = { x: cell.x + dx, z: cell.z + dz, distance };
-        }
-      }
-      if (best) return { x: best.x, z: best.z };
-    }
-    return cell;
-  }
-
   function getStartPosition(index) {
     const [x, z] = START_POSITIONS[index % START_POSITIONS.length];
     return { x, z };
@@ -968,36 +932,6 @@ export function createFunhouseSystem({
       goal.position.set(state.player.x, 0, state.player.z);
     }
     return goal;
-  }
-
-  // Paths are cached per zombie and recomputed when the zombie or its goal
-  // changes cell, or the grid changes (navVersion bumps on every shift).
-  function getNextWaypoint(zombie, goal) {
-    const position = zombie.group.position;
-    const start = map.worldToCell(position);
-    const target = nearestOpenCell(map.worldToCell(goal));
-    const cache = zombie.funhousePath ?? (zombie.funhousePath = { version: -1, start: null, goal: null, path: [] });
-    if (
-      cache.version !== navVersion
-      || !sameCell(cache.start, start)
-      || !sameCell(cache.goal, target)
-    ) {
-      cache.path = map.findPath(start, target);
-      cache.version = navVersion;
-      cache.start = start;
-      cache.goal = target;
-      pathRecomputes += 1;
-    }
-    const { path } = cache;
-    if (!sameCell(path[path.length - 1], target)) return null;
-    if (isLineClear(position, goal)) return { point: goal, final: true };
-    // Head for the furthest path cell in plain sight, so open ground is
-    // crossed in straight lines rather than grid steps.
-    for (let index = Math.min(path.length - 1, 6); index >= 1; index -= 1) {
-      const point = map.cellToWorld(path[index].x, path[index].z);
-      if (index === 1 || isLineClear(position, point)) return { point, final: false };
-    }
-    return { point: goal, final: true };
   }
 
   function isPlayerInHall() {
@@ -1420,7 +1354,7 @@ export function createFunhouseSystem({
       shift,
       carousel: carouselState,
       getNavVersion: () => navVersion,
-      getPathRecomputes: () => pathRecomputes,
+      getPathRecomputes: gridNav.getRecomputes,
       getSafetyCorrections: () => safetyCorrections,
       getLightLevel: () => lightLevel,
       getMouthOpen: () => mouthOpen,

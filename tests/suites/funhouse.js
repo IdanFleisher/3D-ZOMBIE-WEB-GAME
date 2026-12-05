@@ -9,7 +9,7 @@ import {
 
 const { funhouse, audio } = game;
 const fh = funhouse.debug;
-const { FUNHOUSE_TUNING } = await import("/src/world/funhouse.js?v=funhouse");
+const { FUNHOUSE_TUNING } = await import("/src/world/funhouse.js?v=catacombs");
 const CELL = 2.5;
 
 const calls = [];
@@ -129,7 +129,8 @@ async function shiftStress() {
   let unsolvable = 0;
   const layouts = new Set();
   for (let round = 0; round < 40; round += 1) {
-    placeAt(pick(interiorCells()));
+    // Only cells a player could walk to: earlier shifts can seal pockets off.
+    placeAt(pick(interiorCells().filter((cell) => reachable(fh.HALL.entry, cell))));
     game.camera.position.copy(state.player);
     for (let index = 0; index < 3; index += 1) {
       const cell = pick(interiorCells());

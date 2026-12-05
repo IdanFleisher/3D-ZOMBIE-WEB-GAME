@@ -1,11 +1,12 @@
 # MAZE
 
-MAZE is a browser-based Three.js horror survival game with three playable worlds: a metallic maze, a haunted forest, and an abandoned night carnival. The game runs directly in the browser using vanilla JavaScript, ES modules, HTML, CSS, and Three.js.
+MAZE is a browser-based Three.js horror survival game with four playable worlds: a metallic maze, a haunted forest, an abandoned night carnival, and candlelit catacombs. The game runs directly in the browser using vanilla JavaScript, ES modules, HTML, CSS, and Three.js.
 
 ## Highlights
 
-- **Three themed worlds**: switch between `MAZE`, `FOREST` and `FUNHOUSE`, each with different atmosphere, enemy behavior, collisions, and visual treatment.
+- **Four themed worlds**: switch between `MAZE`, `FOREST`, `FUNHOUSE` and `CATACOMBS`, each with different atmosphere, enemy behavior, collisions, and visual treatment.
 - **The Funhouse**: a carnival whose Hall of Mirrors rearranges itself every minute (always staying solvable), a carousel lever that lures zombies away for 15 seconds, and zombies that sometimes step out of a mirror. Tuning values live in `FUNHOUSE_TUNING` in `src/world/funhouse.js`.
+- **The Catacombs**: narrow, almost pitch-dark tunnels lined with bones and candles. Your flashlight runs on a battery, and light draws the dead: with it on they find you from far away, in the dark only up close. Candles gutter out as zombies pass. Tuning values live in `CATACOMBS_TUNING` in `src/world/catacombs.js`.
 - **Modular game architecture**: systems are split into `core`, `world`, `entities`, `weapons`, `combat`, `features`, `player`, and `ui`.
 - **Three.js rendering**: realtime 3D camera control, fog, lighting, reflective maze materials, sprite-based ambience, FBX model loading, and procedural weapon models.
 - **Weapon systems**: laser, plasma gun, cleaver, RPG, and net gun are implemented as independent modules with their own visuals, update loops, and firing behavior.
@@ -24,7 +25,7 @@ src/
   player/      Movement, camera, pointer lock, inspection controls
   ui/          HUD, menus, theme selection, pause overlay
   weapons/     Laser, plasma gun, cleaver, RPG, net gun
-  world/       Maze, forest and funhouse construction/collision systems
+  world/       Maze, forest, funhouse and catacombs construction/collision systems
 assets/        Game textures and 3D model assets
 ```
 
@@ -64,6 +65,7 @@ http://127.0.0.1:5173/
 - `I`: Inspect supported weapons
 - `V`: Toggle camera mode
 - `E`: Interact (forest altars, funhouse carousel lever)
+- `F`: Flashlight (catacombs)
 - `R`: Reload/refill current ranged weapon
 - `M`: Mute / unmute sound
 - `Esc`: Pause / continue
@@ -73,13 +75,14 @@ http://127.0.0.1:5173/
 Browser regression tests live in `tests/`. Each suite opens the game in headless Chrome, drives it through its internals, and checks the 3D mechanics: hit detection, severing, the zombie pool, camera collision, mirrors and the Net Gun.
 
 ```bash
-python tests/run.py                 # every suite
+python tests/run.py                 # every suite, one at a time
 python tests/run.py net-gun camera  # named suites
-python tests/run.py --jobs 3        # run suites in parallel
+python tests/run.py --timeout 900   # seconds each suite may run (default 1800)
+python tests/run.py --jobs 2        # run 2 suites in parallel (opt-in)
 python tests/run.py --list          # list suites
 ```
 
-The tests need Python 3 and Chrome or Edge. Set `CHROME_PATH` if the browser is not found. The full run takes a while, because headless Chrome renders in software. Screenshots are saved to `tests/output/`.
+The tests need Python 3 and Chrome or Edge. Set `CHROME_PATH` if the browser is not found. The full run takes about 25 minutes, because headless Chrome renders in software. Each suite's result prints as soon as it finishes, and the timeout is a real wall-clock deadline, so a suite cannot outlive it even if the computer sleeps. Screenshots are saved to `tests/output/`.
 
 ## Notes For Contributors
 

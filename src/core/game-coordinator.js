@@ -16,6 +16,7 @@ export function createGameCoordinator({
   forestGroundTexture,
   funhouseGroundTexture,
   funhouseLook,
+  catacombsLook,
   ui,
   sound,
   systems,
@@ -85,6 +86,7 @@ export function createGameCoordinator({
       buildAltars: systems.buildAltars,
     });
     systems.buildFunhouse({ hemisphere, sun });
+    systems.buildCatacombs();
   }
 
   function getThemeLook(themeName) {
@@ -93,6 +95,16 @@ export function createGameCoordinator({
         ...funhouseLook,
         floorMap: funhouseGroundTexture,
         roughness: 0.95,
+        ceilingEmissive: 0x000000,
+        ceilingVisible: false,
+      };
+    }
+    if (themeName === "catacombs") {
+      // The Catacombs bring their own floor and ceiling.
+      return {
+        ...catacombsLook,
+        floorMap: null,
+        roughness: 1,
         ceilingEmissive: 0x000000,
         ceilingVisible: false,
       };
@@ -123,6 +135,7 @@ export function createGameCoordinator({
     const look = getThemeLook(themeName);
     if (themeChanged) {
       systems.resetFunhouse();
+      systems.resetCatacombs();
       systems.resetBloodMoonFeature();
       systems.resetModelZombies();
       systems.resetMirrorKeys();
@@ -143,10 +156,13 @@ export function createGameCoordinator({
     hemisphere.intensity = look.hemisphere.intensity;
     sun.color.setHex(look.sun.color);
     sun.intensity = look.sun.intensity;
+    // No shadow pass for a sun that is off (the Catacombs).
+    sun.castShadow = look.sun.intensity > 0;
 
     systems.setMazeVisibility(themeName === "mirror");
     systems.setForestVisibility(forest);
     systems.setFunhouseVisibility(themeName === "funhouse");
+    systems.setCatacombsVisibility(themeName === "catacombs");
     if (!forest) systems.hideInteractionPrompt();
     ui.setThemeSelection(themeName);
   }
@@ -166,6 +182,7 @@ export function createGameCoordinator({
     state.player.copy(state.playerStart);
     systems.resetWeaponInspection();
     systems.resetFunhouse();
+    systems.resetCatacombs({ newLayout: true });
     systems.resetBloodMoonFeature();
     systems.resetModelZombies();
     systems.resetCrows();
@@ -263,6 +280,7 @@ export function createGameCoordinator({
     systems.updateMirrorKeys(dt, clock.elapsedTime);
     systems.updateBloodMoonFeature(dt, clock.elapsedTime);
     systems.updateFunhouse(dt, clock.elapsedTime);
+    systems.updateCatacombs(dt, clock.elapsedTime);
     systems.updateForestAtmosphere(
       dt,
       clock.elapsedTime,
@@ -392,6 +410,9 @@ export function createGameCoordinator({
       if (event.code === "KeyE" && !event.repeat) {
         systems.activateNearbyAltar();
         systems.activateFunhouseLever();
+      }
+      if (event.code === "KeyF" && !event.repeat) {
+        systems.toggleFlashlight();
       }
     });
 

@@ -85,6 +85,7 @@ export function createGridMap(grid, cellSize, {
   return {
     rows,
     cols,
+    cellSize,
     cellToWorld,
     worldToCell,
     isWall,
@@ -92,6 +93,92 @@ export function createGridMap(grid, cellSize, {
     collides,
     findPath,
   };
+}
+
+// Path following on a grid map, shared by the grid worlds. Each zombie keeps
+// its path in zombie[cacheKey]; it is recomputed when the zombie or its goal
+// changes cell, or when getVersion() changes (the world's grid changed).
+export function createGridNavigator(map, { cacheKey, getVersion = () => 0 }) {
+  const { cellSize } = map;
+  let recomputes = 0;
+
+  function isNavBlocked(x, z, radius) {
+    return [
+      [x - radius, z - radius],
+      [x + radius, z - radius],
+      [x - radius, z + radius],
+      [x + radius, z + radius],
+    ].some(([px, pz]) => map.isWall(Math.round(px / cellSize), Math.round(pz / cellSize)));
+  }
+
+  function isLineClear(from, to, radius = 0.4) {
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const steps = Math.ceil(Math.hypot(dx, dz) / 0.5);
+    for (let step = 1; step <= steps; step += 1) {
+      const t = step / steps;
+      if (isNavBlocked(from.x + dx * t, from.z + dz * t, radius)) return false;
+    }
+    return true;
+  }
+
+  function nearestOpenCell(cell) {
+    if (!map.isWall(cell.x, cell.z)) return cell;
+    for (let ring = 1; ring <= 4; ring += 1) {
+      let best = null;
+      for (let dz = -ring; dz <= ring; dz += 1) {
+        for (let dx = -ring; dx <= ring; dx += 1) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+          if (map.isWall(cell.x + dx, cell.z + dz)) continue;
+          const distance = dx * dx + dz * dz;
+          if (!best || distance < best.distance) best = { x: cell.x + dx, z: cell.z + dz, distance };
+        }
+      }
+      if (best) return { x: best.x, z: best.z };
+    }
+    return cell;
+  }
+
+  // The next point to walk toward, or null when the goal is unreachable.
+  function getNextWaypoint(zombie, goal) {
+    const position = zombie.group.position;
+    const start = map.worldToCell(position);
+    const target = nearestOpenCell(map.worldToCell(goal));
+    const version = getVersion();
+    const cache = zombie[cacheKey] ?? (zombie[cacheKey] = { version: -1, start: null, goal: null, path: [] });
+    if (
+      cache.version !== version
+      || !sameCell(cache.start, start)
+      || !sameCell(cache.goal, target)
+    ) {
+      cache.path = map.findPath(start, target);
+      cache.version = version;
+      cache.start = start;
+      cache.goal = target;
+      recomputes += 1;
+    }
+    const { path } = cache;
+    if (!sameCell(path[path.length - 1], target)) return null;
+    if (isLineClear(position, goal)) return { point: goal, final: true };
+    // Head for the furthest path cell in plain sight, so open ground is
+    // crossed in straight lines rather than grid steps.
+    for (let index = Math.min(path.length - 1, 6); index >= 1; index -= 1) {
+      const point = map.cellToWorld(path[index].x, path[index].z);
+      if (index === 1 || isLineClear(position, point)) return { point, final: false };
+    }
+    return { point: goal, final: true };
+  }
+
+  return {
+    isLineClear,
+    nearestOpenCell,
+    getNextWaypoint,
+    getRecomputes: () => recomputes,
+  };
+}
+
+function sameCell(a, b) {
+  return Boolean(a && b && a.x === b.x && a.z === b.z);
 }
 
 export function createMazeSystem({

@@ -4,10 +4,14 @@ Serves the game, opens each suite in headless Chrome, and reports the checks
 the suite makes. The game code is not modified: the server appends a line to
 src/game.js that exposes its internals as window.__t for the suite to drive.
 
-    python tests/run.py                 run every suite
+    python tests/run.py                 run every suite, one at a time
     python tests/run.py net-gun camera  run named suites
-    python tests/run.py --jobs 3        run suites in parallel
+    python tests/run.py --jobs 3        run 3 suites in parallel
+    python tests/run.py --timeout 900   seconds each suite may run (default 1800)
     python tests/run.py --list          list suites
+
+Each suite's result is printed as soon as it finishes. The timeout is a
+wall-clock deadline, so it still fires if the PC slept during the run.
 
 Set CHROME_PATH if Chrome or Edge is not found automatically.
 """
@@ -25,7 +29,7 @@ import threading
 import time
 import urllib.request
 from base64 import b64decode
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TESTS)
@@ -34,11 +38,12 @@ OUTPUT = os.path.join(TESTS, "output")
 VENDOR_CACHE = os.path.join(TESTS, ".cache")
 CDN = "https://unpkg.com/"
 vendor_lock = threading.Lock()
+print_lock = threading.Lock()
 
 EXPOSED = [
     "state", "scene", "camera", "renderer", "cows", "crows", "worms",
     "combatApi", "isForestBlocked", "updatePlayerCamera", "collidesWithMaze",
-    "forestTreeColliders", "netZombie", "audio", "funhouse",
+    "forestTreeColliders", "netZombie", "audio", "funhouse", "catacombs",
 ]
 # A suite that throws while loading never calls run(), so report the error
 # here instead of waiting for the timeout.
@@ -218,7 +223,7 @@ def attempt_suite(name, chrome, timeout):
     while not alive.is_set() and not done.is_set() and time.time() < deadline:
         time.sleep(0.2)
     loaded = alive.is_set()
-    finished = loaded and done.wait(timeout)
+    finished = loaded and wait_until(done, time.time() + timeout)
     browser.kill()
     browser.wait()
     server.shutdown()
@@ -237,6 +242,21 @@ def attempt_suite(name, chrome, timeout):
     return result, True
 
 
+def wait_until(event, deadline):
+    """Wait for `event` until a wall-clock `deadline` (time.time()).
+
+    A single long Event.wait() does not count time the PC spends asleep (on
+    Windows its timer pauses), so a suite could outlive its timeout by hours.
+    Short waits checked against the real clock fire on time after a sleep.
+    """
+    while not event.is_set():
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return False
+        event.wait(min(remaining, 1.0))
+    return True
+
+
 def save_shots(name, shots):
     if not shots:
         return
@@ -253,12 +273,14 @@ def report(name, result):
     failed = [check for check in checks if not check["pass"]]
     status = "PASS" if checks and not failed and not errors else "FAIL"
     retried = "  (retried after a failed page load)" if result.get("retried") else ""
-    print("\n%s  %s  (%d checks, %ds)%s" % (status, name, len(checks), result["seconds"], retried))
+    lines = ["%s  %s  (%d checks, %ds)%s" % (status, name, len(checks), result["seconds"], retried)]
     for check in checks:
         if not check["pass"]:
-            print("  x %s  %s" % (check["name"], json.dumps(check.get("detail"))))
+            lines.append("  x %s  %s" % (check["name"], json.dumps(check.get("detail"))))
     for error in errors:
-        print("  ! " + error.splitlines()[0])
+        lines.append("  ! " + error.splitlines()[0])
+    with print_lock:
+        print("\n" + "\n".join(lines), flush=True)
     return status == "PASS"
 
 
@@ -266,7 +288,7 @@ def main():
     available = sorted(name[:-3] for name in os.listdir(SUITES) if name.endswith(".js"))
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("suites", nargs="*", help="suites to run (default: all)")
-    parser.add_argument("--jobs", type=int, default=1, help="suites to run in parallel")
+    parser.add_argument("--jobs", type=int, default=1, help="suites to run in parallel (default: 1, one at a time)")
     parser.add_argument("--timeout", type=int, default=1800, help="seconds per suite")
     parser.add_argument("--list", action="store_true", help="list suites and exit")
     args = parser.parse_args()
@@ -280,12 +302,30 @@ def main():
 
     chrome = find_chrome()
     names = args.suites or available
-    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        results = dict(zip(names, pool.map(lambda n: run_suite(n, chrome, args.timeout), names)))
+    jobs = max(1, args.jobs)
+    print("Running %d suite%s, %s." % (
+        len(names), "" if len(names) == 1 else "s",
+        "one at a time" if jobs == 1 else "%d at a time" % jobs,
+    ), flush=True)
+    passed = set()
+    # Report each suite the moment it finishes, so a hang names its suite.
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        futures = {pool.submit(run_suite, name, chrome, args.timeout): name for name in names}
+        for future in as_completed(futures):
+            name = futures[future]
+            try:
+                result = future.result()
+            except Exception as error:  # a runner bug must not hide the other results
+                result = {"checks": [], "errors": ["runner error: %r" % error], "seconds": 0}
+            if report(name, result):
+                passed.add(name)
 
-    passed = [name for name in names if report(name, results[name])]
-    print("\n%d of %d suites passed" % (len(passed), len(names)))
-    sys.exit(0 if len(passed) == len(names) else 1)
+    failed = [name for name in names if name not in passed]
+    summary = "%d of %d suites passed" % (len(passed), len(names))
+    if failed:
+        summary += " (failed: %s)" % ", ".join(failed)
+    print("\n" + summary, flush=True)
+    sys.exit(0 if not failed else 1)
 
 
 if __name__ == "__main__":

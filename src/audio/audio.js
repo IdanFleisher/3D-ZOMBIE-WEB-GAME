@@ -5,7 +5,7 @@
 // Usage:
 //   import { audio } from './audio/audio.js';
 //   audio.init();                  // call inside a click handler (Start button)
-//   audio.startAmbient('maze');    // or 'forest' or 'funhouse'
+//   audio.startAmbient('maze');    // or 'forest', 'funhouse' or 'catacombs'
 //   audio.weapon('laser');         // 'laser' | 'plasma' | 'cleaver' | 'rpg' | 'net'
 //   audio.explosion();             // when a rocket detonates
 //   audio.setBloodMoon(true);      // when the Blood Moon starts
@@ -20,6 +20,8 @@ let screechTimer = null;
 let answerTimer = null;
 let pingTimer = null;
 let musicBoxTimer = null;
+let dripTimer = null;
+let scrapeTimer = null;
 let heartTimer = null;
 let tuneNodes = []; // scheduled carousel / music-box notes, stopped with the ambient
 let world = 'maze';
@@ -344,6 +346,60 @@ const events = {
     carouselTune(o, o.duration ?? 15);
   },
 
+  // Catacombs: the flashlight switch. opts.on picks the click's pitch.
+  flashlight(o = {}) {
+    const t = ctx.currentTime;
+    const f = noiseBurst(t, 0.02, 'highpass', 2600, 2600);
+    const g = ctx.createGain();
+    env(g, t, 0.001, 0.5, 0.025);
+    f.connect(g);
+    const tick = sweep('square', o.on === false ? 1900 : 2600, o.on === false ? 1300 : 1900, t, 0.018);
+    const tg = ctx.createGain();
+    env(tg, t, 0.001, 0.12, 0.02);
+    tick.connect(tg);
+    out(g, { ...o, reverb: 0.15 });
+    out(tg, { ...o, reverb: 0.15 });
+  },
+
+  // Catacombs: three short, cheap-speaker beeps when the battery runs low.
+  lowBattery(o = {}) {
+    const t = ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const st = t + i * 0.16;
+      const s = ctx.createOscillator();
+      s.type = 'square';
+      s.frequency.value = 1480;
+      const lp = filter('lowpass', 2600, 0.7);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.16, st + 0.005);
+      g.gain.setValueAtTime(0.16, st + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.075);
+      s.connect(lp);
+      lp.connect(g);
+      s.start(st);
+      s.stop(st + 0.1);
+      out(g, { ...o, reverb: 0.2 });
+    }
+  },
+
+  // Catacombs: a candle snuffed out - a soft breathy puff and a tiny hiss.
+  candleSnuff(o = {}) {
+    const t = ctx.currentTime;
+    const puff = noiseBurst(t, 0.3, 'bandpass', 700, 180, 0.9);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.3, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+    puff.connect(g);
+    const hiss = noiseBurst(t + 0.02, 0.12, 'highpass', 5000, 3500);
+    const hg = ctx.createGain();
+    env(hg, t + 0.02, 0.005, 0.05, 0.12);
+    hiss.connect(hg);
+    out(g, { ...o, reverb: 0.4 });
+    out(hg, { ...o, reverb: 0.4 });
+  },
+
   // Crow caw (for the forest crows).
   caw(o = {}) {
     const t = ctx.currentTime;
@@ -523,13 +579,14 @@ function screamVoice(t, f0, dur, contour, { grit = 5, rough = 0.5 } = {}) {
   return amp;
 }
 
-// Maze only: slap-back echo, like a scream bouncing down metal corridors.
-function corridorEcho(input, output, len) {
+// Slap-back echo, like a scream bouncing down metal corridors (maze) or
+// tight stone tunnels (catacombs: shorter, denser repeats).
+function corridorEcho(input, output, len, { delay = rand(0.22, 0.38), feedback = 0.38, tone = 1600 } = {}) {
   const d = ctx.createDelay(1);
-  d.delayTime.value = rand(0.22, 0.38);
+  d.delayTime.value = delay;
   const fb = ctx.createGain();
-  fb.gain.value = 0.38;
-  const lp = filter('lowpass', 1600, 0.7);
+  fb.gain.value = feedback;
+  const lp = filter('lowpass', tone, 0.7);
   const wet = ctx.createGain();
   wet.gain.value = 0.55;
   input.connect(d);
@@ -577,17 +634,23 @@ function distantScreech(kind) {
     }).connect(mix);
   }
 
-  // distance: take the edge off, but keep it piercing
-  const far = filter('lowpass', hot ? 4200 : 3000, 0.7);
+  // distance: take the edge off, but keep it piercing. In the catacombs the
+  // dead are close: brighter, louder, and ringing off the stone.
+  const close = world === 'catacombs';
+  const far = filter('lowpass', close ? 5200 : hot ? 4200 : 3000, 0.7);
   mix.connect(far);
   const sum = ctx.createGain();
   far.connect(sum);
   if (world === 'maze') corridorEcho(far, sum, len);
+  if (close) {
+    corridorEcho(far, sum, len, { delay: rand(0.11, 0.17), feedback: 0.52, tone: 2400 });
+    corridorEcho(far, sum, len, { delay: rand(0.41, 0.55), feedback: 0.3, tone: 1200 });
+  }
 
   out(sum, {
     pan: rand(-0.9, 0.9),
-    vol: rand(0.32, 0.6) * (hot ? 1.4 : 1) * SCREECH_VOLUME,
-    reverb: 1.0,
+    vol: rand(0.32, 0.6) * (hot ? 1.4 : 1) * (close ? 1.35 : 1) * SCREECH_VOLUME,
+    reverb: close ? 1.6 : 1.0,
     bus: ambBus,
   });
 
@@ -689,8 +752,9 @@ function scheduleScreech() {
 
 function startDrone() {
   const t = ctx.currentTime;
+  const catacombs = world === 'catacombs';
   const isMaze = world !== 'forest'; // the funhouse keeps the maze drone
-  const root = isMaze ? 46 : 55;
+  const root = catacombs ? 34 : isMaze ? 46 : 55;
 
   // low, slightly detuned saws + a tritone for unease
   const defs = [
@@ -699,7 +763,10 @@ function startDrone() {
     ['sine', root * 1.414, 0.08],
     ['sine', root * 2.0, 0.05],
   ];
-  const lp = filter('lowpass', 220, 1.2);
+  // Catacombs: deeper and closer - a sub an octave down and a tight,
+  // resonant filter, like the weight of the earth overhead.
+  if (catacombs) defs.push(['triangle', root * 0.5, 0.16], ['sine', root * 3.02, 0.03]);
+  const lp = filter('lowpass', catacombs ? 170 : 220, catacombs ? 3.5 : 1.2);
   const bed = ctx.createGain();
   bed.gain.setValueAtTime(0.0001, t);
   bed.gain.exponentialRampToValueAtTime(1, t + 4);
@@ -779,6 +846,65 @@ function schedulePing() {
     }
     schedulePing();
   }, rand(6000, 16000));
+}
+
+// ---------- catacombs: water and stone ----------
+
+// A water drop landing in a puddle somewhere close: a falling "plink",
+// sometimes followed by a smaller second drop.
+function drip() {
+  const t = ctx.currentTime;
+  const drops = Math.random() < 0.3 ? 2 : 1;
+  const pan = rand(-0.85, 0.85);
+  const vol = rand(0.25, 0.7);
+  for (let i = 0; i < drops; i++) {
+    const st = t + i * rand(0.09, 0.2);
+    const f0 = rand(1300, 2400) * (i ? 1.25 : 1);
+    const s = sweep('sine', f0, f0 * 0.42, st, 0.06);
+    const g = ctx.createGain();
+    env(g, st, 0.002, i ? 0.08 : 0.14, 0.09);
+    s.connect(g);
+    out(g, { pan, vol, reverb: 1.3, bus: ambBus });
+  }
+}
+
+function scheduleDrip() {
+  dripTimer = setTimeout(() => {
+    if (ctx && !muted && ctx.state === 'running' && world === 'catacombs') drip();
+    scheduleDrip();
+  }, rand(1200, 5200));
+}
+
+// A stone slab dragged somewhere far off: grinding noise through a slowly
+// wandering band-pass, with an uneven, juddering level.
+function stoneScrape() {
+  const t = ctx.currentTime;
+  const dur = rand(1.4, 3.0);
+  const n = noiseSource();
+  const bp = filter('bandpass', 240, 2.5);
+  bp.frequency.setValueAtTime(rand(160, 240), t);
+  bp.frequency.linearRampToValueAtTime(rand(380, 560), t + dur * 0.45);
+  bp.frequency.linearRampToValueAtTime(rand(180, 260), t + dur);
+  const judder = roughen(bp, t, t + dur + 0.2, rand(9, 16), 0.6);
+  const lp = filter('lowpass', 900, 0.7);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.5, t + 0.3);
+  g.gain.setValueAtTime(0.5, t + dur * 0.7);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  n.connect(bp);
+  judder.connect(lp);
+  lp.connect(g);
+  n.start(t, Math.random());
+  n.stop(t + dur + 0.2);
+  out(g, { pan: rand(-0.9, 0.9), vol: rand(0.14, 0.24), reverb: 1.4, bus: ambBus });
+}
+
+function scheduleScrape() {
+  scrapeTimer = setTimeout(() => {
+    if (ctx && !muted && ctx.state === 'running' && world === 'catacombs') stoneScrape();
+    scheduleScrape();
+  }, rand(12000, 28000));
 }
 
 // ---------- funhouse music box ----------
@@ -1000,16 +1126,20 @@ export const audio = {
     if (ctx.state === 'suspended') ctx.resume();
   },
 
-  // Begin the ambient bed. world: 'maze' | 'forest' | 'funhouse'
+  // Begin the ambient bed. world: 'maze' | 'forest' | 'funhouse' | 'catacombs'
   startAmbient(w = 'maze') {
     if (!ctx) return;
     this.stopAmbient();
     world = w;
     startDrone();
-    startWind();
+    if (world !== 'catacombs') startWind(); // no wind underground
     scheduleScreech();
     if (world === 'maze') schedulePing();
     if (world === 'funhouse') scheduleMusicBox();
+    if (world === 'catacombs') {
+      scheduleDrip();
+      scheduleScrape();
+    }
   },
 
   stopAmbient() {
@@ -1026,6 +1156,8 @@ export const audio = {
     clearTimeout(answerTimer);
     clearTimeout(pingTimer);
     clearTimeout(musicBoxTimer);
+    clearTimeout(dripTimer);
+    clearTimeout(scrapeTimer);
     clearTimeout(heartTimer);
     stopTunes();
   },
@@ -1038,8 +1170,9 @@ export const audio = {
   },
 
   // Any one-shot event: 'cleaverHit', 'netHit', 'hurt', 'shard',
-  // 'exitUnlocked', 'altar', 'groan', 'caw', and in the funhouse
-  // 'shiftWarning' and 'carousel' ({ duration }).
+  // 'exitUnlocked', 'altar', 'groan', 'caw', in the funhouse
+  // 'shiftWarning' and 'carousel' ({ duration }), and in the catacombs
+  // 'flashlight' ({ on }), 'lowBattery' and 'candleSnuff'.
   play(name, opts = {}) {
     if (!ctx || muted) return;
     const fn = events[name];

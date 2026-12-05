@@ -1,35 +1,40 @@
 import * as THREE from "three";
-import { audio } from "./audio/audio.js?v=funhouse";
+import { audio } from "./audio/audio.js?v=catacombs";
 import { createCombatSystem } from "./combat/combat-system.js?v=funhouse";
 import { createEffectsSystem } from "./combat/effects.js?v=dead-branch-cleanup";
-import { createGameCoordinator } from "./core/game-coordinator.js?v=funhouse";
+import { createGameCoordinator } from "./core/game-coordinator.js?v=seeds";
 import { createGameState } from "./core/state.js?v=net-gun-fsm";
 import { createCowSystem } from "./entities/cows.js";
 import { createCrowSystem } from "./entities/crows.js?v=audio";
-import { createModelZombieSystem } from "./entities/model-zombies.js?v=funhouse";
+import { createModelZombieSystem } from "./entities/model-zombies.js?v=catacombs";
 import { createWormSystem } from "./entities/worms.js?v=worm-smooth-motion";
 import { createZombieSystem } from "./entities/zombies.js?v=legacy-zombie-cleanup";
 import { createBloodMoonSystem } from "./features/blood-moon.js?v=funhouse";
-import { createMirrorKeySystem } from "./features/mirror-keys.js?v=funhouse";
-import { createPlayerController } from "./player/player-controller.js?v=funhouse";
-import { createGameUI } from "./ui/game-ui.js?v=audio";
+import { createMirrorKeySystem } from "./features/mirror-keys.js?v=catacombs";
+import { createPlayerController } from "./player/player-controller.js?v=catacombs";
+import { createGameUI } from "./ui/game-ui.js?v=debug";
 import { createCleaverSystem } from "./weapons/cleaver.js";
 import { createLaserSystem } from "./weapons/laser.js";
 import { createNetGunSystem } from "./weapons/net-gun.js?v=audio";
 import { createPlasmaSystem } from "./weapons/plasma.js";
 import { createRPGSystem } from "./weapons/rpg.js?v=funhouse";
 import { createForestSystem } from "./world/forest.js?v=forest-perf-1";
-import { FUNHOUSE_LOOK, createFunhouseSystem } from "./world/funhouse.js?v=funhouse";
-import { createMazeSystem } from "./world/maze.js?v=funhouse";
+import { CATACOMBS_LOOK, createCatacombsSystem } from "./world/catacombs.js?v=debug";
+import { FUNHOUSE_LOOK, createFunhouseSystem } from "./world/funhouse.js?v=catacombs";
+import { createMazeSystem } from "./world/maze.js?v=catacombs";
 
 const canvas = document.querySelector("#game");
 const urlParams = new URLSearchParams(window.location.search);
-const THEMES = ["mirror", "forest", "funhouse"];
+const THEMES = ["mirror", "forest", "funhouse", "catacombs"];
 const initialTheme = THEMES.includes(urlParams.get("theme")) ? urlParams.get("theme") : "mirror";
 const autoStart = urlParams.get("play") === "1";
+// ?seed=N replays one Catacombs layout (otherwise every game is new).
+const urlSeed = urlParams.has("seed") ? Number.parseInt(urlParams.get("seed"), 10) : null;
+// ?debug=1 shows developer readouts (the Catacombs seed); the normal interface is unchanged.
+const debugMode = urlParams.get("debug") === "1";
 
 const state = createGameState(initialTheme);
-const ui = createGameUI({ state, canvas });
+const ui = createGameUI({ state, canvas, debug: debugMode });
 const {
   crosshair,
   interactionPrompt,
@@ -113,7 +118,7 @@ function resetSoundCooldowns() {
   groanSoundTimes.clear();
 }
 
-const AMBIENTS = { mirror: "maze", forest: "forest", funhouse: "funhouse" };
+const AMBIENTS = { mirror: "maze", forest: "forest", funhouse: "funhouse", catacombs: "catacombs" };
 
 const sound = {
   start(theme) {
@@ -265,11 +270,41 @@ const {
   isFunhouseBlocked,
   getFunhouseKeyPositions,
 } = funhouse;
+const catacombs = createCatacombsSystem({
+  state,
+  scene,
+  camera,
+  interactionPrompt,
+  showObjectiveMessage,
+  showBattery: ui.setBattery,
+  onFlashlightToggled: (on) => audio.play("flashlight", { on }),
+  onLowBattery: () => audio.play("lowBattery"),
+  onCandleSnuffed: (position) => playPlacedSound("candleSnuff", position, 18),
+  layoutSeed: Number.isFinite(urlSeed) ? urlSeed : null,
+  showLayoutSeed: (seed) => ui.setDebugInfo(seed === null ? "" : `Catacombs seed ${seed}`),
+});
+const {
+  catacombsSolids,
+  buildCatacombs,
+  resetCatacombs,
+  updateCatacombs,
+  toggleFlashlight,
+  isCatacombsBlocked,
+  getCatacombsKeyPositions,
+} = catacombs;
 // Weapons raycast against the active world's walls.
 const worldWalls = [];
+function updateWorldWalls() {
+  const walls = { funhouse: funhouseSolids, catacombs: catacombsSolids }[state.theme] ?? wallMeshes;
+  worldWalls.splice(0, worldWalls.length, ...walls);
+}
 function setFunhouseVisibility(visible) {
   setFunhouseWorldVisibility(visible);
-  worldWalls.splice(0, worldWalls.length, ...(visible ? funhouseSolids : wallMeshes));
+  updateWorldWalls();
+}
+function setCatacombsVisibility(visible) {
+  catacombs.setCatacombsVisibility(visible);
+  updateWorldWalls();
 }
 const {
   worms,
@@ -329,6 +364,7 @@ const {
   isForestBlocked,
   findOpenForestSpot,
   getFunhouseKeyPositions,
+  getCatacombsKeyPositions,
   showObjectiveMessage,
   endGame,
   onKeyCollected,
@@ -368,6 +404,7 @@ const {
   worldToCell,
   findPath,
   funhouseNavigation: funhouse.navigation,
+  catacombsNavigation: catacombs.navigation,
   endGame,
   spawnZombieExplosion,
   spawnBloodPool,
@@ -493,6 +530,8 @@ const {
   isForestBlocked,
   collidesWithMaze,
   isFunhouseBlocked,
+  isCatacombsBlocked,
+  getCeilingHeight: () => (state.theme === "catacombs" ? catacombs.ceilingHeight : Infinity),
   resetPlasmaGun,
   resetCleaver,
   onCameraModeChanged: showCameraMode,
@@ -515,7 +554,10 @@ combatApi = createCombatSystem({
   drawCleaverSlash,
   fireRPG,
   fireNet,
-  onWeaponFired: (weapon) => audio.weapon(WEAPON_SOUNDS[weapon]),
+  onWeaponFired: (weapon) => {
+    audio.weapon(WEAPON_SOUNDS[weapon]);
+    catacombs.revealPlayer(weapon);
+  },
   onCleaverHit: () => audio.play("cleaverHit"),
   severModelZombie,
   severTarget,
@@ -542,6 +584,7 @@ coordinator = createGameCoordinator({
   forestGroundTexture,
   funhouseGroundTexture,
   funhouseLook: FUNHOUSE_LOOK,
+  catacombsLook: CATACOMBS_LOOK,
   ui,
   sound,
   systems: {
@@ -556,6 +599,11 @@ coordinator = createGameCoordinator({
     resetFunhouse,
     updateFunhouse,
     activateFunhouseLever,
+    buildCatacombs,
+    setCatacombsVisibility,
+    resetCatacombs,
+    updateCatacombs,
+    toggleFlashlight,
     buildWorms,
     resetWorms,
     updateWorms,

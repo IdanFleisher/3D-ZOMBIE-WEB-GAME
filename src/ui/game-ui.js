@@ -1,4 +1,4 @@
-export function createGameUI({ state, canvas }) {
+export function createGameUI({ state, canvas, debug = false }) {
   const message = document.querySelector("#message");
   const messageTitle = message.querySelector("h1");
   const messageText = message.querySelector("p");
@@ -15,7 +15,29 @@ export function createGameUI({ state, canvas }) {
   const ammoLabel = ammo.previousElementSibling;
   const distance = document.querySelector("#distance");
   const sound = document.querySelector("#sound");
+  const batteryPanel = document.querySelector("#battery-panel");
+  const batteryText = document.querySelector("#battery");
+  const batteryFill = document.querySelector("#battery-fill");
   let messageTimeoutId = 0;
+  // ?debug=1 only: a small, faint readout in the bottom-right corner (the
+  // Catacombs layout seed). Without debug the element is never created.
+  let debugInfo = null;
+  if (debug) {
+    debugInfo = document.createElement("div");
+    debugInfo.id = "debug-info";
+    debugInfo.hidden = true;
+    Object.assign(debugInfo.style, {
+      position: "fixed",
+      right: "10px",
+      bottom: "8px",
+      font: "11px/1.2 ui-monospace, Consolas, monospace",
+      color: "rgba(255, 255, 255, 0.38)",
+      pointerEvents: "none",
+      userSelect: "none",
+      zIndex: "5",
+    });
+    document.body.appendChild(debugInfo);
+  }
 
   function updateHud(weapon) {
     health.textContent = String(Math.ceil(state.health));
@@ -41,8 +63,26 @@ export function createGameUI({ state, canvas }) {
     return String(state[weapon.ammoKey ?? "ammo"]);
   }
 
+  function setDebugInfo(text) {
+    if (!debugInfo) return;
+    debugInfo.textContent = text ?? "";
+    debugInfo.hidden = !text;
+  }
+
   function setMuted(muted) {
     sound.textContent = muted ? "Muted" : "On";
+  }
+
+  // Catacombs flashlight battery. null hides the panel (other worlds).
+  function setBattery(battery) {
+    batteryPanel.hidden = !battery;
+    if (!battery) return;
+    const percent = Math.ceil(battery.level * 100);
+    batteryText.textContent = `${percent}%`;
+    batteryFill.style.width = `${percent}%`;
+    batteryPanel.classList.toggle("on", battery.on);
+    batteryPanel.classList.toggle("low", battery.level <= 0.2);
+    batteryPanel.classList.toggle("charging", battery.charging);
   }
 
   function showWeaponSwitch(weapon) {
@@ -135,6 +175,8 @@ export function createGameUI({ state, canvas }) {
     showEndMessage,
     showPauseMessage,
     setMuted,
+    setBattery,
+    setDebugInfo,
     bindControls,
   };
 }
